@@ -1,6 +1,6 @@
 import { useEffect, useCallback, useRef } from 'react'
 import { readerApi } from '../api'
-import { useBooksStore } from '../../../shared/stores/useBooksStore'
+import { useBooksStore } from '../../../stores/booksStore'
 import { useTtsStore } from '../../../stores/ttsStore'
 import { updateBookProgressInMemoryCache } from '../../../utils/bookCache'
 

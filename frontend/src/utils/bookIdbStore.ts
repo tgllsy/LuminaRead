@@ -1,4 +1,4 @@
-import type { BookFullContent } from '../types'
+import type { BookFullContent } from '../shared/types'
 
 const IDB_NAME = 'luminaread_offline_cache'
 const IDB_STORE = 'books_content'

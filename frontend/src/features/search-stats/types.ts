@@ -4,7 +4,7 @@ import type {
   JumpTarget,
   FullTextChapterHit,
   FullTextSearchResponse,
-} from '../../types'
+} from '../../shared/types'
 
 export interface HeatmapCell {
   date: string

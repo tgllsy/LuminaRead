@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import type { HighlightItem } from '../../../types'
+import type { HighlightItem } from '../../../shared/types'
 import { bookshelfApi } from '../api/bookshelfApi'
 
 export function useDailyReview() {

@@ -1,5 +1,5 @@
 import React, { useRef, useCallback, useEffect } from 'react'
-import type { HighlightItem } from '../../../types'
+import type { HighlightItem } from '../../../shared/types'
 import type { SelectionState } from '../types'
 import { getSelectionDetails } from '../helpers'
 

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import type { TtsAudioStatus, TtsCheckpoint } from '../features/audio-tts'
-import { loadGlobalTtsCheckpoint, isSameTtsAudioStatus } from '../features/audio-tts'
+import type { TtsAudioStatus, TtsCheckpoint } from '../shared/types/tts'
+import { loadGlobalTtsCheckpoint, isSameTtsAudioStatus } from '../shared/storage/ttsCheckpoint'
 
 interface TtsStoreState {
   audioStatus: TtsAudioStatus

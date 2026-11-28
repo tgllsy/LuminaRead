@@ -1,5 +1,5 @@
 import type { ParagraphSentenceInfo } from '../types'
-import { cleanTtsSpokenText } from '../helpers'
+import { cleanTtsSpokenText } from './textSanitizer'
 
 /**
  * 将朗读的段落按句子标点（。！？…等）进行分句索引，保持闭合引号与标点完整跟随

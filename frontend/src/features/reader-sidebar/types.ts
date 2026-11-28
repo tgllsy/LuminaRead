@@ -5,7 +5,7 @@ import type {
   FullTextSearchResponse,
   FullTextChapterHit,
   ReaderTypography,
-} from '../../types'
+} from '../../shared/types'
 
 export type SidebarDrawerTab = 'toc' | 'search' | 'notes' | 'bookmarks' | 'highlights'
 export type SidebarTab = SidebarDrawerTab

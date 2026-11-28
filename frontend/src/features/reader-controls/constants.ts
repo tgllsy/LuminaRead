@@ -1,4 +1,4 @@
-import type { ReaderTypography, HighlightItem } from '../../types'
+import type { ReaderTypography, HighlightItem } from '../../shared/types'
 import type {
   FontItem,
   ThemeColorOption,

@@ -5,7 +5,7 @@ import type {
   ReadingProgress,
   HighlightItem,
   BookmarkItem,
-} from '../../../types'
+} from '../../../shared/types'
 
 export interface UpdateProgressPayload {
   chapter_index: number

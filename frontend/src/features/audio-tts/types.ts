@@ -1,3 +1,7 @@
+import type { TtsCheckpoint, TtsAudioStatus, PlayParagraphRequest } from '../../shared/types/tts'
+
+export type { TtsCheckpoint, TtsAudioStatus, PlayParagraphRequest }
+
 export type VoiceCategory = 'recommended' | 'flagship' | 'drama' | 'podcast' | 'dialect' | 'bilingual' | 'all'
 
 export type SleepTimerMode = 'off' | '15' | '30' | '45' | '60' | 'chapter_end'
@@ -44,39 +48,6 @@ export interface NeuralVoiceOption {
   description: string
 }
 
-export interface TtsCheckpoint {
-  bookId: string
-  bookTitle: string
-  bookAuthor?: string
-  coverUrl?: string
-  coverColor?: string
-  chapterIndex: number
-  chapterTitle: string
-  paragraphIndex: number
-  totalParagraphs: number
-  snippet: string
-  audioTimeSec: number
-  voice: string
-  rate: number
-  updatedAt: number
-}
-
-export interface TtsAudioStatus {
-  active: boolean
-  playing: boolean
-  paused: boolean
-  loading: boolean
-  ambientActive: boolean
-  bookId?: string
-  bookTitle?: string
-  chapterIndex?: number
-  chapterTitle?: string
-  paragraphIndex?: number | null
-  totalParagraphs?: number
-  snippet?: string
-  isDualRole?: boolean
-}
-
 export interface ParagraphSentenceInfo {
   index: number
   text: string
@@ -118,12 +89,6 @@ export interface SynthesizeSpeechResponse {
   durationMs: number
   engine: string
   isDualRole?: boolean
-}
-
-export interface PlayParagraphRequest {
-  nonce: number
-  chapterIndex: number
-  paragraphIndex: number
 }
 
 export interface AmbientAndTTSBarProps {

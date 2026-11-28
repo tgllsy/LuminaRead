@@ -65,19 +65,6 @@ export function getPdfFilterStyle(
   return {}
 }
 
-export function extractCleanSelectedText(): string {
-  if (typeof window === 'undefined') return ''
-  const sel = window.getSelection()
-  if (!sel || sel.rangeCount === 0) return ''
-  try {
-    const frag = sel.getRangeAt(0).cloneContents()
-    frag.querySelectorAll('.reader-ui-badge, button, sup').forEach((el) => el.remove())
-    return (frag.textContent || '').trim()
-  } catch {
-    return sel.toString().trim()
-  }
-}
-
 export function isTapTouch(
   touchStart: { x: number; y: number; time: number } | null,
   e: React.TouchEvent
@@ -166,7 +153,7 @@ export function findCitationReferenceParagraph(
 
 export * from './helpers/selectionHelpers'
 export * from './helpers/paragraphStyleHelpers'
-export * from './helpers/richTextHelpers'
+export * from '../../shared/helpers/richTextHelpers'
 export * from './helpers/publicationMarkerHelpers'
 export * from './helpers/highlightRangeHelpers'
 export * from './helpers/bookContentHelpers'

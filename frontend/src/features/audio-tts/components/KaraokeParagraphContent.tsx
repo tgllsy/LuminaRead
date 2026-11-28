@@ -5,9 +5,9 @@ import {
   getRunsPlainText,
   sliceRichRuns,
   type RichTextRun,
-} from '../../reader/helpers/richTextHelpers'
+} from '../../../shared/helpers/richTextHelpers'
 import { findSentenceRangeInText } from '../helpers/sentenceIndexer'
-import { KtvSentenceHighlight } from '../../reader/components/KtvSentenceHighlight'
+import { KtvSentenceHighlight } from '../../../shared/ui/KtvSentenceHighlight'
 
 interface KaraokeParagraphContentProps {
   paraText: string

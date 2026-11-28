@@ -1,5 +1,5 @@
 import type React from 'react'
-import type { ReaderTypography, HighlightItem } from '../../types'
+import type { ReaderTypography, HighlightItem } from '../../shared/types'
 
 export type { ReaderTypography, HighlightItem }
 

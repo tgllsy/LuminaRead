@@ -9,11 +9,11 @@ import {
   wrapWithRichStyles,
   renderRunWithKeyword,
   type RichTextRun,
-} from '../helpers/richTextHelpers'
+} from '../../../shared/helpers/richTextHelpers'
 import { computeHighlightSpanForParagraph } from '../helpers/highlightRangeHelpers'
 import { findEntitiesInText } from '../helpers/entityMatcherHelpers'
 import { findSentenceRangeInText } from '../../audio-tts/helpers/sentenceIndexer'
-import { KtvSentenceHighlight } from './KtvSentenceHighlight'
+import { KtvSentenceHighlight } from '../../../shared/ui/KtvSentenceHighlight'
 
 interface ParagraphHighlightedSpansProps {
   displayPara: string

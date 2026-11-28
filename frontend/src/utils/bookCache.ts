@@ -1,4 +1,4 @@
-import type { BookFullContent } from '../types'
+import type { BookFullContent } from '../shared/types'
 import { apiClient } from '../shared/api'
 import {
   isValidBookContent,
@@ -120,7 +120,7 @@ export function prefetchChapter(bookId: string, chapterIndex: number): void {
   if (ch && !ch._partial && ch.content) return
 
   apiClient
-    .get<{ chapter?: import('../types').BookChapter }>(
+    .get<{ chapter?: import('../shared/types').BookChapter }>(
       `/api/books/${encodeURIComponent(bookId)}/chapters/${chapterIndex}?bilingual=0`
     )
     .then((res) => {

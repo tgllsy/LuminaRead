@@ -1,6 +1,6 @@
 import React from 'react'
 import { Sparkles, RefreshCw, ArrowUpRight, Quote, MessageSquareQuote, ChevronDown, ChevronUp } from 'lucide-react'
-import type { JumpTarget, HighlightItem } from '../../../types'
+import type { JumpTarget, HighlightItem } from '../../../shared/types'
 import { useDailyReview } from '../hooks/useDailyReview'
 
 interface DailyReviewCardProps {

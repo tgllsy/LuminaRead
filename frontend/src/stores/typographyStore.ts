@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ReaderTypography } from '../types'
+import type { ReaderTypography } from '../shared/types'
 import { resolveNextChineseVariant } from '../utils/chineseConversion'
 
 const TYPOGRAPHY_STORAGE_KEY = 'luminaread_typography_v2'

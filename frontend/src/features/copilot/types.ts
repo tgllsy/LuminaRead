@@ -1,4 +1,4 @@
-import type { BookSummary, ReaderTypography } from '../../types'
+import type { BookSummary, ReaderTypography } from '../../shared/types'
 
 export type CopilotLayoutMode = 'studio' | 'modal' | 'dock-right' | 'dock-left'
 

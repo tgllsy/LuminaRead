@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import type { BookSummary } from '../../types'
-import { apiClient } from '../api'
-import { AppError } from '../api/errors'
+import type { BookSummary } from '../shared/types'
+import { apiClient } from '../shared/api'
+import { AppError } from '../shared/api/errors'
 
 interface BooksApiResponse {
   books: BookSummary[]
@@ -13,14 +13,13 @@ interface BooksState {
   error: string | null
   lastFetchedAt: number | null
 
-  // Actions
   fetchBooks: (force?: boolean) => Promise<BookSummary[]>
   invalidateBooks: () => void
   updateBookOptimistically: (bookId: string, patch: Partial<BookSummary>) => void
   removeBookOptimistically: (bookId: string) => void
 }
 
-const CACHE_TTL_MS = 60 * 1000 // 60s cache
+const CACHE_TTL_MS = 60 * 1000
 
 export const useBooksStore = create<BooksState>((set, get) => ({
   books: [],

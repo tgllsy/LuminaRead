@@ -1,4 +1,5 @@
 import { useTtsStore } from '../../../stores/ttsStore'
+import { registerTtsStopHandler } from '../../../stores/ttsStopBridge'
 import { stopAllRegisteredDeckAudios } from './gaplessAudioDeck'
 
 interface ActiveTtsSession {
@@ -186,3 +187,5 @@ export function stopAllGlobalTts(reason?: string): void {
     // ignore
   }
 }
+
+registerTtsStopHandler(stopLocalTts)

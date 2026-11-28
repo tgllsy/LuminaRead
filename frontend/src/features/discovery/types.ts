@@ -1,4 +1,4 @@
-import type { ExternalBookResult, BookSourceConfig } from '../../types'
+import type { ExternalBookResult, BookSourceConfig } from '../../shared/types'
 
 export type { ExternalBookResult, BookSourceConfig }
 

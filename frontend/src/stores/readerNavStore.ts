@@ -1,6 +1,26 @@
 import { create } from 'zustand'
-import type { JumpTarget } from '../types'
-import { stopLocalTts } from '../features/audio-tts/helpers/globalTtsCoordinator'
+import type { JumpTarget } from '../shared/types'
+import { STORAGE_KEYS, readStorageJson, writeStorageJson, removeStorageKey } from '../shared/storage/safeStorage'
+import { requestStopLocalTts } from './ttsStopBridge'
+
+export type AppNavPage = 'shelf' | 'discovery' | 'search' | 'stats' | 'sources' | 'notes' | 'tts'
+
+const VALID_NAV_PAGES: readonly AppNavPage[] = [
+  'shelf',
+  'discovery',
+  'search',
+  'stats',
+  'sources',
+  'notes',
+  'tts',
+]
+
+function parseAppNavPage(raw: string | null): AppNavPage {
+  if (raw && (VALID_NAV_PAGES as readonly string[]).includes(raw)) {
+    return raw as AppNavPage
+  }
+  return 'shelf'
+}
 
 interface ReaderNavSession {
   bookId: string
@@ -8,25 +28,18 @@ interface ReaderNavSession {
   paragraphIndex?: number
 }
 
-const STORAGE_KEY = 'luminaread_last_nav_session'
+const STORAGE_KEY = STORAGE_KEYS.LAST_NAV_SESSION
 
 function getInitialState() {
   let isReaderOpen = false
   let activeBookId: string | null = null
   let chapterIndex = 0
   let jumpTarget: JumpTarget | null = null
-  let activePage: 'shelf' | 'discovery' | 'search' | 'stats' | 'sources' | 'notes' | 'tts' = 'shelf'
+  let activePage: AppNavPage = 'shelf'
 
-  // 1. Try URL Query (?book=xxx&ch=0&tab=xxx)
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search)
-    const tabParam = params.get('tab')
-    const validPages: Array<'shelf' | 'discovery' | 'search' | 'stats' | 'sources' | 'notes' | 'tts'> = [
-      'shelf', 'discovery', 'search', 'stats', 'sources', 'notes', 'tts',
-    ]
-    if (tabParam && validPages.includes(tabParam as any)) {
-      activePage = tabParam as any
-    }
+    activePage = parseAppNavPage(params.get('tab'))
 
     const bookParam = params.get('book')
     const chParam = params.get('ch')
@@ -37,22 +50,13 @@ function getInitialState() {
         chapterIndex = Math.max(0, parseInt(chParam, 10) || 0)
         jumpTarget = { bookId: bookParam, chapterIndex }
       } else {
-        // ch is not in query, do not force jumpTarget with chapterIndex 0
         jumpTarget = null
       }
     } else {
-      // 2. Try localStorage session restore
-      try {
-        const saved = localStorage.getItem(STORAGE_KEY)
-        if (saved) {
-          const parsed = JSON.parse(saved) as ReaderNavSession
-          if (parsed?.bookId) {
-            activeBookId = parsed.bookId
-            chapterIndex = parsed.chapterIndex || 0
-          }
-        }
-      } catch {
-        // ignore
+      const parsed = readStorageJson<Partial<ReaderNavSession> | null>(STORAGE_KEY, null)
+      if (parsed?.bookId) {
+        activeBookId = parsed.bookId
+        chapterIndex = parsed.chapterIndex || 0
       }
     }
   }
@@ -74,27 +78,22 @@ interface ReaderNavState {
   jumpTarget: JumpTarget | null
   openTabBookIds: string[]
   tabChapters: Record<string, number>
-  activePage: 'shelf' | 'discovery' | 'search' | 'stats' | 'sources' | 'notes' | 'tts'
+  activePage: AppNavPage
 
-  // Actions
   openBook: (target: JumpTarget, pushHistory?: boolean) => void
   closeReader: (pushHistory?: boolean) => void
   switchBookTab: (bookId: string) => void
   closeBookTab: (bookId: string) => void
   setChapterIndex: (chIdx: number, replaceHistory?: boolean) => void
-  setActivePage: (page: 'shelf' | 'discovery' | 'search' | 'stats' | 'sources' | 'notes' | 'tts') => void
+  setActivePage: (page: AppNavPage) => void
   syncFromBrowserUrl: () => void
 }
 
 const persistSession = (bookId: string | null, chIdx: number) => {
-  try {
-    if (bookId) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ bookId, chapterIndex: chIdx }))
-    } else {
-      localStorage.removeItem(STORAGE_KEY)
-    }
-  } catch {
-    // ignore
+  if (bookId) {
+    writeStorageJson(STORAGE_KEY, { bookId, chapterIndex: chIdx })
+  } else {
+    removeStorageKey(STORAGE_KEY)
   }
 }
 
@@ -191,7 +190,7 @@ export const useReaderNavStore = create<ReaderNavState>((set, get) => {
     openBook: (target, pushHistory = true) => {
       const prevActiveBookId = get().activeBookId
       if (prevActiveBookId && prevActiveBookId !== target.bookId) {
-        stopLocalTts(`Navigated to book ${target.bookId}`)
+        requestStopLocalTts(`Navigated to book ${target.bookId}`)
       }
       const explicitCh = target.chapterIndex ?? get().tabChapters[target.bookId]
       const hasSpecificCh = explicitCh !== undefined
@@ -224,7 +223,7 @@ export const useReaderNavStore = create<ReaderNavState>((set, get) => {
     switchBookTab: (bookId) => {
       const prevActiveBookId = get().activeBookId
       if (prevActiveBookId && prevActiveBookId !== bookId) {
-        stopLocalTts(`Switched tab to book ${bookId}`)
+        requestStopLocalTts(`Switched tab to book ${bookId}`)
       }
       const savedCh = get().tabChapters[bookId]
       const nextCh = savedCh ?? 0
@@ -240,7 +239,7 @@ export const useReaderNavStore = create<ReaderNavState>((set, get) => {
 
     closeBookTab: (bookId) => {
       if (get().activeBookId === bookId) {
-        stopLocalTts(`Closed tab for active book ${bookId}`)
+        requestStopLocalTts(`Closed tab for active book ${bookId}`)
       }
       set((state) => computeClosedTabState(state, bookId))
     },
@@ -270,11 +269,7 @@ export const useReaderNavStore = create<ReaderNavState>((set, get) => {
     syncFromBrowserUrl: () => {
       if (typeof window === 'undefined') return
       const params = new URLSearchParams(window.location.search)
-      const tabParam = params.get('tab')
-      const validPages: Array<'shelf' | 'discovery' | 'search' | 'stats' | 'sources' | 'notes' | 'tts'> = [
-        'shelf', 'discovery', 'search', 'stats', 'sources', 'notes', 'tts',
-      ]
-      const activePage = tabParam && validPages.includes(tabParam as any) ? (tabParam as any) : 'shelf'
+      const activePage = parseAppNavPage(params.get('tab'))
 
       const bookParam = params.get('book')
       const chParam = params.get('ch')

@@ -1,4 +1,4 @@
-import type { HighlightItem, AIConversationItem } from '../../types'
+import type { HighlightItem, AIConversationItem } from '../../shared/types'
 
 export const COLOR_META: Record<
   HighlightItem['color'],

@@ -3,7 +3,7 @@ import type { BookSummary, UploadAlertItem } from '../types'
 import { bookshelfApi } from '../api'
 import { uploadFilesWithWorkers } from '../helpers/bookUploadPipeline'
 import { invalidateBookCache } from '../../../utils/bookCache'
-import { clearPdfDocumentCache } from '../../reader/helpers/pdfDocumentLoader'
+import { clearPdfDocumentCache } from '../../../utils/pdfDocumentCache'
 
 export function useBookOperations(
   onBooksChanged: () => void,

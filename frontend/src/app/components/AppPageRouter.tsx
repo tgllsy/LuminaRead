@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react'
-import type { JumpTarget } from '../../types'
-import type { AppNavPage } from '../types'
+import type { JumpTarget } from '../../shared/types'
+import type { AppNavPage } from '../../stores/readerNavStore'
 import { BookshelfView } from '../../features/bookshelf'
 import { LoadingFallback } from '../../shared/ui'
-import type { useBooksStore } from '../../shared/stores/useBooksStore'
+import type { useBooksStore } from '../../stores/booksStore'
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>

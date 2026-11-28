@@ -1,4 +1,4 @@
-import type { BookSummary, BookChapter, BookFullContent, FullTextSearchResponse } from '../types'
+import type { BookSummary, BookChapter, BookFullContent, FullTextSearchResponse } from '../shared/types'
 import { T2S_SRC, T2S_DST, S2T_SRC, S2T_DST, T2S_PHRASES, S2T_PHRASES } from './chineseConversionDict'
 
 export type ChineseVariant = 'original' | 'simplified' | 'traditional'

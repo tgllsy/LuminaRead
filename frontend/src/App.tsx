@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react'
-import type { AppNavPage } from './app/types'
+import type { AppNavPage } from './stores/readerNavStore'
 import { ErrorBoundary, LoadingFallback } from './shared/ui'
 import { DesktopHeader, type NavPage } from './app/components/DesktopHeader'
 import { MobileAppBar } from './app/components/MobileAppBar'

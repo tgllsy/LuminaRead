@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import { getPdfDocument } from '../helpers/pdfDocumentLoader'
+import { getPdfDocument } from '../../../utils/pdfDocumentCache'
 
 interface PdfCanvasPageProps {
   bookId: string

@@ -9,7 +9,7 @@ import {
   MessageSquare,
   MoreHorizontal,
 } from 'lucide-react'
-import type { HighlightItem } from '../../../types'
+import type { HighlightItem } from '../../../shared/types'
 import type { CopilotAskMode } from '../types'
 import { HIGHLIGHT_COLORS } from '../constants'
 import { MobileSelectionMoreMenu } from './MobileSelectionMoreMenu'

@@ -1,5 +1,17 @@
 import type { SelectionAnchorRect } from '../../reader-controls/types'
-import { extractCleanSelectedText } from '../helpers'
+
+export function extractCleanSelectedText(): string {
+  if (typeof window === 'undefined') return ''
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return ''
+  try {
+    const frag = sel.getRangeAt(0).cloneContents()
+    frag.querySelectorAll('.reader-ui-badge, button, sup').forEach((el) => el.remove())
+    return (frag.textContent || '').trim()
+  } catch {
+    return sel.toString().trim()
+  }
+}
 
 function getTextOffsetWithinElement(root: Node, node: Node, offset: number): number {
   try {

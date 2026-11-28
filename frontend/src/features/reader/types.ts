@@ -8,7 +8,7 @@ import type {
   JumpTarget,
   PdfBookMeta,
   BookChapter,
-} from '../../types'
+} from '../../shared/types'
 import type { PageSpread, PageSliceItem } from '../../utils/paginationEngine'
 import type {
   TtsAudioStatus,

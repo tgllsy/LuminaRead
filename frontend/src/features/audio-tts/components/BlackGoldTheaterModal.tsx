@@ -10,7 +10,7 @@ import { AmbientMixerModal } from './AmbientMixerModal'
 import { useAmbientMixer } from '../hooks/useAmbientMixer'
 import { ALL_FALLBACK_VOICES, DEFAULT_THEATER_PARAGRAPHS } from '../constants'
 import type { NeuralVoiceOption, AmbientPreset } from '../types'
-import type { BookSummary } from '../../bookshelf/types'
+import type { BookSummary } from '../../../shared/types'
 
 export interface BlackGoldTheaterModalProps {
   isOpen: boolean

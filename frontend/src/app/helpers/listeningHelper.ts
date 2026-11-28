@@ -1,6 +1,6 @@
-import type { JumpTarget } from '../../types'
+import type { JumpTarget } from '../../shared/types'
 import type { loadGlobalTtsCheckpoint } from '../../features/audio-tts'
-import type { useBooksStore } from '../../shared/stores/useBooksStore'
+import type { useBooksStore } from '../../stores/booksStore'
 
 export function resolveListeningTarget(
   books: ReturnType<typeof useBooksStore.getState>['books'],

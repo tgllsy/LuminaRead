@@ -3,7 +3,7 @@ import type { TtsCheckpoint } from '../types'
 import { loadBookTtsCheckpoint, saveBookTtsCheckpoint } from '../helpers'
 import { updateReadingProgress } from '../api'
 
-import { useBooksStore } from '../../../shared/stores/useBooksStore'
+import { useBooksStore } from '../../../stores/booksStore'
 
 interface UseTtsCheckpointOptions {
   bookId: string

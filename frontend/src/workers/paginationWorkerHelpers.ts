@@ -4,7 +4,7 @@ import {
   parseFootnoteDefinition,
   isRefDividerParagraph,
   classifyParagraphTypography,
-} from './citationFootnoteHelpers'
+} from '../shared/helpers/citationFootnoteHelpers'
 export { normalizeCitationKey, isRefDividerParagraph, parseFootnoteDefinition, classifyParagraphTypography }
 import { getVisualUnitsWithCompaction, adjustPunctuationBoundary, CJK_PUNCTUATION_REGEX } from './punctuationHelpers'
 import {

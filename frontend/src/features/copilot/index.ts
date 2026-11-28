@@ -1,4 +1,4 @@
-export { AICopilotModal } from './index.tsx'
+export { AICopilotModal } from './AICopilotModal'
 export type {
   AICopilotModalProps,
   CopilotMode,

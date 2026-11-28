@@ -1,4 +1,4 @@
-import type { BookSummary, JumpTarget, ReadingLibrary } from '../../types'
+import type { BookSummary, JumpTarget, ReadingLibrary } from '../../shared/types'
 
 export interface BookshelfViewProps {
   books: BookSummary[]

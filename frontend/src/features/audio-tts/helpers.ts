@@ -1,10 +1,23 @@
 import {
-  TTS_GLOBAL_CHECKPOINT_KEY,
   TTS_PREFS_STORAGE_KEY,
-  getBookTtsCheckpointKey,
   AMBIENT_SOUND_CONFIGS,
 } from './constants'
-import type { TtsCheckpoint, AmbientPreset, TtsAudioStatus } from './types'
+import type { AmbientPreset } from './types'
+import { readStorageJson, writeStorageJson } from '../../shared/storage/safeStorage'
+
+export {
+  CITATION_STRIP_REGEX,
+  cleanTtsSpokenText,
+  cleanTtsTextPreservingQuotes,
+} from './helpers/textSanitizer'
+
+export {
+  loadGlobalTtsCheckpoint,
+  saveGlobalTtsCheckpoint,
+  loadBookTtsCheckpoint,
+  saveBookTtsCheckpoint,
+  isSameTtsAudioStatus,
+} from '../../shared/storage/ttsCheckpoint'
 
 export function isNonSpokenMarkerParagraph(p: string | undefined): boolean {
   const trimmed = (p || '').trim()
@@ -22,38 +35,6 @@ export function formatCountdown(sec: number): string {
   const m = Math.floor(sec / 60)
   const s = sec % 60
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-}
-
-export const CITATION_STRIP_REGEX =
-  /(〔(?:注)?\d{1,4}〕|\^?\[(?:(?:注)?\d{1,4}|[①-⑳])\]|【(?:注)?\d{1,4}】|[①-⑳⑴-⒇⒈-⒛]|\(注\d{1,4}\)|（注\d{1,4}）|\(\d{1,4}\)|（\d{1,4}）|\^\([^\)]+\)\^?|\^(?:\d{1,4}|\([^\)]+\)|\[\d+\])\^?|\^(?:[^^]+?)\^)/g
-
-export function cleanTtsSpokenText(text: string): string {
-  return text
-    .replace(/^>+\s*/, '')
-    .replace(CITATION_STRIP_REGEX, ' ')
-    .replace(/&quot;|&ldquo;|&rdquo;/g, '"')
-    .replace(/&lsquo;|&rsquo;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/[“”‘’「」『』〝〞＂«»‹›"]/g, '')
-    .replace(/(^|[^a-zA-Z])'|'([^a-zA-Z]|$)/g, '$1$2')
-    .replace(/[><*#~^_\=\\·•【】|`]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-export function cleanTtsTextPreservingQuotes(text: string): string {
-  return text
-    .replace(/^>+\s*/, '')
-    .replace(CITATION_STRIP_REGEX, ' ')
-    .replace(/&quot;/g, '"')
-    .replace(/&ldquo;/g, '“')
-    .replace(/&rdquo;/g, '”')
-    .replace(/&lsquo;/g, '‘')
-    .replace(/&rsquo;/g, '’')
-    .replace(/&amp;/g, '&')
-    .replace(/[><*#~^_\=\\·•【】|`]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 export {
@@ -96,72 +77,12 @@ export function computeActiveSentence(
   return sentences[sentences.length - 1]
 }
 
-export function loadGlobalTtsCheckpoint(): TtsCheckpoint | null {
-  try {
-    const raw = localStorage.getItem(TTS_GLOBAL_CHECKPOINT_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (parsed && typeof parsed.bookId === 'string') {
-      return parsed as TtsCheckpoint
-    }
-  } catch {
-    // ignore
-  }
-  return null
-}
-
-export function saveGlobalTtsCheckpoint(cp: TtsCheckpoint): void {
-  try {
-    const serialized = JSON.stringify(cp)
-    localStorage.setItem(TTS_GLOBAL_CHECKPOINT_KEY, serialized)
-  } catch {
-    // ignore
-  }
-}
-
-export function loadBookTtsCheckpoint(bookId: string): TtsCheckpoint | null {
-  if (!bookId) return null
-  try {
-    const raw = localStorage.getItem(getBookTtsCheckpointKey(bookId))
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (parsed && parsed.bookId === bookId) {
-      return parsed as TtsCheckpoint
-    }
-  } catch {
-    // ignore
-  }
-  return null
-}
-
-export function saveBookTtsCheckpoint(bookId: string, cp: TtsCheckpoint): void {
-  if (!bookId) return
-  try {
-    const serialized = JSON.stringify(cp)
-    localStorage.setItem(getBookTtsCheckpointKey(bookId), serialized)
-    localStorage.setItem(TTS_GLOBAL_CHECKPOINT_KEY, serialized)
-  } catch {
-    // ignore
-  }
-}
-
 export function loadTtsPreferences(): { voice?: string; rate?: number } {
-  try {
-    return JSON.parse(localStorage.getItem(TTS_PREFS_STORAGE_KEY) || '{}')
-  } catch {
-    return {}
-  }
+  return readStorageJson<{ voice?: string; rate?: number }>(TTS_PREFS_STORAGE_KEY, {})
 }
 
 export function saveTtsPreferences(voice: string, rate: number): void {
-  try {
-    localStorage.setItem(
-      TTS_PREFS_STORAGE_KEY,
-      JSON.stringify({ voice, rate })
-    )
-  } catch {
-    // ignore
-  }
+  writeStorageJson(TTS_PREFS_STORAGE_KEY, { voice, rate })
 }
 
 export function createProceduralNoiseBuffer(
@@ -261,23 +182,4 @@ export function getThemeClasses(theme: string = 'parchment') {
     accentBadgeCls,
     activeTextAccentCls,
   }
-}
-
-export function isSameTtsAudioStatus(
-  prev?: TtsAudioStatus | null,
-  next?: TtsAudioStatus | null
-): boolean {
-  if (prev === next) return true
-  if (!prev || !next) return false
-  if (prev.active !== next.active) return false
-  if (prev.playing !== next.playing) return false
-  if (prev.paused !== next.paused) return false
-  if (prev.loading !== next.loading) return false
-  if (prev.ambientActive !== next.ambientActive) return false
-  if (prev.bookId !== next.bookId) return false
-  if (prev.bookTitle !== next.bookTitle) return false
-  if (prev.chapterIndex !== next.chapterIndex) return false
-  if (prev.chapterTitle !== next.chapterTitle) return false
-  if (prev.paragraphIndex !== next.paragraphIndex) return false
-  return true
 }

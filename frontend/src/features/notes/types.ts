@@ -5,7 +5,7 @@ import type {
   AIConversationItem,
   NotesHubOverviewResponse,
   JumpTarget,
-} from '../../types'
+} from '../../shared/types'
 
 export type NotesSubTab = 'all' | 'notes' | 'highlights' | 'ai' | 'bookmarks'
 
