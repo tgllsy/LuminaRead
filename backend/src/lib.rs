@@ -7,36 +7,43 @@ pub mod infra;
 pub mod services;
 pub mod transport;
 
+use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use crate::config::{set_global_config, AppConfig};
 use crate::infra::db::{init_schema, DbContext};
 use crate::transport::{build_router, AppState};
 
-/// 启动 Axum HTTP 服务核心（监听指定 host 和 port）
-pub async fn run_server(config: AppConfig) -> anyhow::Result<()> {
+/// Canonical server bootstrap supporting an optional graceful-shutdown signal.
+pub async fn run_server_with_shutdown<F>(config: AppConfig, shutdown: F) -> anyhow::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     set_global_config(config.clone());
 
-    // 1. 初始化存储与 SQLite 数据库
     let db = DbContext::new(&config.db_path)?;
     db.interact(|conn| init_schema(conn))
         .await
         .map_err(|e| anyhow::anyhow!("初始化数据库 Schema 失败: {}", e))?;
 
-    // 2. 构建依赖注入容器与路由中间件
     let state = AppState::new(db, config.clone());
     let app = build_router(state);
 
-    // 3. 挂载后台磁盘缓存巡检与 LRU 自动清理任务
     tokio::spawn(crate::infra::storage::run_cache_auto_pruner(config.clone()));
 
-    // 4. 监听网络端口
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("LuminaRead Core Server listening on http://{}", addr);
 
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await?;
     Ok(())
+}
+
+/// 启动 Axum HTTP 服务核心（监听指定 host 和 port）
+pub async fn run_server(config: AppConfig) -> anyhow::Result<()> {
+    run_server_with_shutdown(config, std::future::pending()).await
 }
 
 /// 移动端/嵌入式专用启动接口（独立线程 + Tokio Runtime）

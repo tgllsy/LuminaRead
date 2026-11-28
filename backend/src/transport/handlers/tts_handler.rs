@@ -6,42 +6,32 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+
 use crate::error::AppResult;
-use crate::infra::storage::{serve_file_streaming, serve_file_streaming_with_cache};
+use crate::transport::file_response::serve_file_streaming_with_cache;
 use crate::transport::state::AppState;
 
+const TTS_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
+
 #[derive(Deserialize)]
-pub struct TtsSpeakPayload {
+pub struct TtsSpeakParams {
     pub text: Option<String>,
     pub voice: Option<String>,
     pub dialogue_voice: Option<String>,
+    #[allow(dead_code)]
     pub rate: Option<f64>,
     pub format: Option<String>,
 }
 
-#[derive(Deserialize)]
-pub struct TtsSpeakGetParams {
-    pub text: Option<String>,
-    pub voice: Option<String>,
-    pub dialogue_voice: Option<String>,
-    pub rate: Option<f64>,
-    pub format: Option<String>,
-}
-
-pub async fn list_tts_voices(
-    State(state): State<AppState>,
-) -> Json<Value> {
+pub async fn list_tts_voices(State(state): State<AppState>) -> Json<Value> {
     let voices = state.tts_service.list_voices();
     let cfg = crate::config::current_config();
     let (cached_clips, total_size_bytes) = state
-        .db
-        .interact(|conn| {
-            let mut stmt = conn.prepare("SELECT COUNT(*), COALESCE(SUM(file_size), 0) FROM tts_audio_cache")?;
-            let (count, size): (i64, i64) = stmt.query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            Ok((count.max(0) as u64, size.max(0) as u64))
-        })
+        .tts_service
+        .get_cache_stats()
         .await
         .unwrap_or((0, 0));
+
     Json(serde_json::json!({
         "ok": true,
         "default_voice": cfg.endpoints.default_tts_voice,
@@ -66,7 +56,9 @@ async fn build_tts_speak_response(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let wants_json = format_param == Some("json")
-        || (accept.contains("application/json") && !accept.contains("audio/mpeg") && !accept.contains("*/*"));
+        || (accept.contains("application/json")
+            && !accept.contains("audio/mpeg")
+            && !accept.contains("*/*"));
 
     if wants_json {
         return Json(res).into_response();
@@ -74,7 +66,7 @@ async fn build_tts_speak_response(
 
     let cache_key = res.get("cache_key").and_then(|v| v.as_str()).unwrap_or("");
     if let Ok(Some(path)) = state.tts_service.get_audio(cache_key).await {
-        let mut resp = serve_file_streaming_with_cache(&path, headers, Some("public, max-age=31536000, immutable")).await;
+        let mut resp = serve_file_streaming_with_cache(&path, headers, Some(TTS_CACHE_CONTROL)).await;
         let h = resp.headers_mut();
         let is_cached = res.get("cached").and_then(|v| v.as_bool()).unwrap_or(false);
         let duration_ms = res.get("duration_ms").and_then(|v| v.as_i64()).unwrap_or(5000);
@@ -112,44 +104,23 @@ async fn build_tts_speak_response(
     Json(res).into_response()
 }
 
-pub async fn tts_speak(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<TtsSpeakPayload>,
-) -> AppResult<Response> {
-    let text = payload.text.unwrap_or_default();
-    if text.trim().is_empty() {
-        return Err(crate::error::DomainError::ValidationError("朗读文本不能为空".into()).into());
-    }
-    let res = if payload.dialogue_voice.is_some()
-        || payload.voice.as_deref().map(|v| v.starts_with("drama-")).unwrap_or(false)
-    {
-        state
-            .tts_service
-            .speak_dual_role(
-                &text,
-                payload.voice.as_deref(),
-                payload.dialogue_voice.as_deref(),
-            )
-            .await?
-    } else {
-        state.tts_service.speak(&text, payload.voice.as_deref()).await?
-    };
-    Ok(build_tts_speak_response(&state, &headers, res, payload.format.as_deref()).await)
-}
-
-pub async fn tts_speak_get(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(params): Query<TtsSpeakGetParams>,
+async fn dispatch_tts_speak(
+    state: &AppState,
+    headers: &HeaderMap,
+    params: TtsSpeakParams,
 ) -> AppResult<Response> {
     let text = params.text.unwrap_or_default();
     if text.trim().is_empty() {
         return Err(crate::error::DomainError::ValidationError("朗读文本不能为空".into()).into());
     }
-    let res = if params.dialogue_voice.is_some()
-        || params.voice.as_deref().map(|v| v.starts_with("drama-")).unwrap_or(false)
-    {
+    let is_dual_role = params.dialogue_voice.is_some()
+        || params
+            .voice
+            .as_deref()
+            .map(|v| v.starts_with("drama-"))
+            .unwrap_or(false);
+
+    let res = if is_dual_role {
         state
             .tts_service
             .speak_dual_role(
@@ -161,7 +132,23 @@ pub async fn tts_speak_get(
     } else {
         state.tts_service.speak(&text, params.voice.as_deref()).await?
     };
-    Ok(build_tts_speak_response(&state, &headers, res, params.format.as_deref()).await)
+    Ok(build_tts_speak_response(state, headers, res, params.format.as_deref()).await)
+}
+
+pub async fn tts_speak(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<TtsSpeakParams>,
+) -> AppResult<Response> {
+    dispatch_tts_speak(&state, &headers, payload).await
+}
+
+pub async fn tts_speak_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<TtsSpeakParams>,
+) -> AppResult<Response> {
+    dispatch_tts_speak(&state, &headers, params).await
 }
 
 pub async fn tts_audio(
@@ -170,21 +157,17 @@ pub async fn tts_audio(
     State(state): State<AppState>,
 ) -> Response {
     if let Ok(Some(path)) = state.tts_service.get_audio(&hash).await {
-        serve_file_streaming_with_cache(&path, &headers, Some("public, max-age=31536000, immutable")).await
+        serve_file_streaming_with_cache(&path, &headers, Some(TTS_CACHE_CONTROL)).await
     } else {
         StatusCode::NOT_FOUND.into_response()
     }
 }
 
-pub async fn get_tts_config(
-    State(state): State<AppState>,
-) -> Json<Value> {
+pub async fn get_tts_config(State(state): State<AppState>) -> Json<Value> {
     Json(state.tts_service.get_config())
 }
 
-pub async fn get_tts_providers(
-    State(_state): State<AppState>,
-) -> Json<Value> {
+pub async fn get_tts_providers(State(_state): State<AppState>) -> Json<Value> {
     Json(serde_json::json!({
         "providers": [
             { "id": "edge", "name": "Edge TTS", "enabled": true },

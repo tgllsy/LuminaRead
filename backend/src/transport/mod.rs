@@ -1,3 +1,4 @@
+pub mod file_response;
 pub mod handlers;
 pub mod router;
 pub mod state;

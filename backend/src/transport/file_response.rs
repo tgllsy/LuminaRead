@@ -3,34 +3,27 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio_util::io::ReaderStream;
 
-pub fn sanitize_path(base: &Path, relative: &str) -> Option<PathBuf> {
-    let clean = relative.replace('\\', "/");
-    let mut out = base.to_path_buf();
-    for seg in clean.split('/') {
-        if seg.is_empty() || seg == "." {
-            continue;
-        }
-        if seg == ".." {
-            return None; // Traversal attempt rejected
-        }
-        out.push(seg);
-    }
-    Some(out)
-}
-
 pub fn guess_mime_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase().as_str() {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase()
+        .as_str()
+    {
         "html" | "htm" => "text/html; charset=utf-8",
         "js" | "mjs" => "application/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "json" => "application/json; charset=utf-8",
         "pdf" => "application/pdf",
         "epub" => "application/epub+zip",
+        "mobi" => "application/x-mobipocket-ebook",
+        "azw3" => "application/vnd.amazon.ebook",
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
         "svg" => "image/svg+xml",
@@ -63,6 +56,9 @@ pub fn parse_range_header(range_str: &str, total_size: u64) -> RangeResult {
     let clean = range_str.trim();
     if !clean.starts_with("bytes=") {
         return RangeResult::None;
+    }
+    if total_size == 0 {
+        return RangeResult::Unsatisfiable;
     }
     let val = &clean[6..];
 
@@ -113,12 +109,23 @@ pub fn parse_range_header(range_str: &str, total_size: u64) -> RangeResult {
 }
 
 pub async fn serve_file_streaming(path: &Path, headers: &HeaderMap) -> Response {
-    serve_file_streaming_with_cache(path, headers, None).await
+    serve_file_streaming_with_options(path, headers, None, None).await
 }
 
 pub async fn serve_file_streaming_with_cache(
     path: &Path,
     headers: &HeaderMap,
+    cache_control: Option<&str>,
+) -> Response {
+    serve_file_streaming_with_options(path, headers, None, cache_control).await
+}
+
+/// Canonical streaming file response supporting RFC 7233 HTTP Range requests,
+/// optional MIME override, and Cache-Control headers.
+pub async fn serve_file_streaming_with_options(
+    path: &Path,
+    headers: &HeaderMap,
+    content_type_override: Option<&'static str>,
     cache_control: Option<&str>,
 ) -> Response {
     let mut file = match File::open(path).await {
@@ -131,32 +138,21 @@ pub async fn serve_file_streaming_with_cache(
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
-    let mime_type = guess_mime_type(path);
+    let mime_type = content_type_override.unwrap_or_else(|| guess_mime_type(path));
 
     if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
         match parse_range_header(range_val, total_size) {
             RangeResult::Satisfiable(start, end) => {
                 let length = end - start + 1;
                 if file.seek(SeekFrom::Start(start)).await.is_ok() {
-                    let take_file = file.take(length);
-                    let stream = ReaderStream::with_capacity(take_file, 64 * 1024);
-                    let body = Body::from_stream(stream);
-
-                    let mut resp_headers = HeaderMap::new();
-                    resp_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime_type));
+                    let body = Body::from_stream(ReaderStream::with_capacity(file.take(length), 64 * 1024));
+                    let mut resp_headers = build_base_headers(mime_type, length, cache_control);
                     if let Ok(cr) = HeaderValue::from_str(&format!("bytes {}-{}/{}", start, end, total_size)) {
                         resp_headers.insert(header::CONTENT_RANGE, cr);
                     }
-                    resp_headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-                    resp_headers.insert(header::CONTENT_LENGTH, length.into());
-                    if let Some(cc) = cache_control {
-                        if let Ok(val) = HeaderValue::from_str(cc) {
-                            resp_headers.insert(header::CACHE_CONTROL, val);
-                        }
-                    }
-
                     return (StatusCode::PARTIAL_CONTENT, resp_headers, body).into_response();
                 }
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
             RangeResult::Unsatisfiable => {
                 let mut resp_headers = HeaderMap::new();
@@ -170,33 +166,31 @@ pub async fn serve_file_streaming_with_cache(
         }
     }
 
-    let stream = ReaderStream::with_capacity(file, 64 * 1024);
-    let body = Body::from_stream(stream);
+    let body = Body::from_stream(ReaderStream::with_capacity(file, 64 * 1024));
+    let resp_headers = build_base_headers(mime_type, total_size, cache_control);
+    (StatusCode::OK, resp_headers, body).into_response()
+}
 
+fn build_base_headers(
+    mime_type: &'static str,
+    content_length: u64,
+    cache_control: Option<&str>,
+) -> HeaderMap {
     let mut resp_headers = HeaderMap::new();
     resp_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime_type));
     resp_headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    resp_headers.insert(header::CONTENT_LENGTH, total_size.into());
+    resp_headers.insert(header::CONTENT_LENGTH, content_length.into());
     if let Some(cc) = cache_control {
         if let Ok(val) = HeaderValue::from_str(cc) {
             resp_headers.insert(header::CACHE_CONTROL, val);
         }
     }
-
-    (StatusCode::OK, resp_headers, body).into_response()
+    resp_headers
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_path_sanitization_blocks_traversal() {
-        let base = PathBuf::from("/data");
-        assert!(sanitize_path(&base, "../package.json").is_none());
-        assert!(sanitize_path(&base, "..\\package.json").is_none());
-        assert!(sanitize_path(&base, "books/test.epub").is_some());
-    }
 
     #[test]
     fn test_parse_range_header() {
@@ -206,5 +200,7 @@ mod tests {
         assert_eq!(parse_range_header("bytes=-500", total), RangeResult::Satisfiable(500, 999));
         assert_eq!(parse_range_header("bytes=500-400", total), RangeResult::Unsatisfiable);
         assert_eq!(parse_range_header("bytes=2000-", total), RangeResult::Unsatisfiable);
+        assert_eq!(parse_range_header("bytes=0-0", 0), RangeResult::Unsatisfiable);
+        assert_eq!(parse_range_header("items=0-5", total), RangeResult::None);
     }
 }

@@ -1,18 +1,20 @@
 use axum::{
     extract::{Path, Query, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
-use std::path::PathBuf;
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use serde_json::Value;
-use crate::domain::entities::book::Book;
+
+use crate::domain::entities::book::{Book, BookFormat};
 use crate::domain::traits::BookFilter;
 use crate::error::AppResult;
-use crate::infra::storage::sanitize_path;
+use crate::infra::storage::is_safe_path_segment;
 use crate::services::traits::UpdateBookDto;
+use crate::transport::file_response::serve_file_streaming_with_options;
 use crate::transport::state::AppState;
+
+const BOOK_ASSET_CACHE_CONTROL: &str = "public, max-age=86400";
 
 #[derive(serde::Deserialize)]
 pub struct ListBooksQuery {
@@ -35,7 +37,10 @@ pub async fn list_books(
     Query(q): Query<ListBooksQuery>,
     State(state): State<AppState>,
 ) -> AppResult<Json<Value>> {
-    let filter = BookFilter { library_id: q.library_id, status: q.status };
+    let filter = BookFilter {
+        library_id: q.library_id,
+        status: q.status,
+    };
     let books = state.book_service.list_books(filter).await?;
     Ok(Json(serde_json::json!({ "books": books })))
 }
@@ -95,26 +100,22 @@ pub async fn get_pdf_meta(
 
 pub async fn get_pdf_page(
     Path((id, page)): Path<(String, usize)>,
+    headers: HeaderMap,
     State(state): State<AppState>,
 ) -> Response {
-    if id.contains('/') || id.contains('\\') || id.contains("..") {
+    if !is_safe_path_segment(&id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
 
     match state.book_service.render_pdf_page_image(&id, page).await {
         Ok(Some(jpg_path)) => {
-            if let Ok(img_bytes) = tokio::fs::read(&jpg_path).await {
-                return (
-                    StatusCode::OK,
-                    [
-                        (header::CONTENT_TYPE, "image/jpeg"),
-                        (header::CACHE_CONTROL, "public, max-age=86400"),
-                    ],
-                    img_bytes,
-                )
-                    .into_response();
-            }
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            serve_file_streaming_with_options(
+                &jpg_path,
+                &headers,
+                Some("image/jpeg"),
+                Some(BOOK_ASSET_CACHE_CONTROL),
+            )
+            .await
         }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -134,7 +135,7 @@ pub async fn get_book_file(
     headers: HeaderMap,
     State(state): State<AppState>,
 ) -> Response {
-    if id.contains('/') || id.contains('\\') || id.contains("..") {
+    if !is_safe_path_segment(&id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
 
@@ -152,81 +153,19 @@ pub async fn get_book_file(
         return StatusCode::NOT_FOUND.into_response();
     }
 
-    let mut file = match tokio::fs::File::open(file_path).await {
-        Ok(f) => f,
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    };
-
-    let metadata = match file.metadata().await {
-        Ok(m) => m,
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    };
-
-    let total_len = metadata.len();
     let content_type = match book.format {
-        crate::domain::entities::book::BookFormat::Pdf => "application/pdf",
-        crate::domain::entities::book::BookFormat::Epub => "application/epub+zip",
-        crate::domain::entities::book::BookFormat::Mobi => "application/x-mobipocket-ebook",
-        crate::domain::entities::book::BookFormat::Azw3 => "application/vnd.amazon.ebook",
-        crate::domain::entities::book::BookFormat::Txt | crate::domain::entities::book::BookFormat::Md => {
-            "text/plain; charset=utf-8"
-        }
+        BookFormat::Pdf => "application/pdf",
+        BookFormat::Epub => "application/epub+zip",
+        BookFormat::Mobi => "application/x-mobipocket-ebook",
+        BookFormat::Azw3 => "application/vnd.amazon.ebook",
+        BookFormat::Txt | BookFormat::Md => "text/plain; charset=utf-8",
     };
 
-    // Support HTTP Range Requests (essential for PDF.js page streaming)
-    if let Some(range_header) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-        if let Some(range_spec) = range_header.strip_prefix("bytes=") {
-            let parts: Vec<&str> = range_spec.split('-').collect();
-            let start = parts.first().and_then(|s| s.parse::<u64>().ok());
-            let end = parts.get(1).and_then(|s| s.parse::<u64>().ok());
-
-            let (range_start, range_end) = match (start, end) {
-                (Some(s), Some(e)) if s <= e && s < total_len => (s, e.min(total_len - 1)),
-                (Some(s), None) if s < total_len => (s, total_len - 1),
-                (None, Some(suffix_len)) if suffix_len > 0 => {
-                    let s = total_len.saturating_sub(suffix_len);
-                    (s, total_len - 1)
-                }
-                _ => {
-                    return (
-                        StatusCode::RANGE_NOT_SATISFIABLE,
-                        [(header::CONTENT_RANGE, format!("bytes */{}", total_len))],
-                    )
-                        .into_response();
-                }
-            };
-
-            let chunk_len = range_end - range_start + 1;
-            if (file.seek(std::io::SeekFrom::Start(range_start)).await).is_err() {
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            }
-
-            let stream = tokio_util::io::ReaderStream::new(file.take(chunk_len));
-            let body = axum::body::Body::from_stream(stream);
-
-            let chunk_str = chunk_len.to_string();
-            let range_str = format!("bytes {}-{}/{}", range_start, range_end, total_len);
-
-            let mut response = (StatusCode::PARTIAL_CONTENT, body).into_response();
-            if let Ok(v) = content_type.parse() { response.headers_mut().insert(header::CONTENT_TYPE, v); }
-            if let Ok(v) = "bytes".parse() { response.headers_mut().insert(header::ACCEPT_RANGES, v); }
-            if let Ok(v) = chunk_str.parse() { response.headers_mut().insert(header::CONTENT_LENGTH, v); }
-            if let Ok(v) = range_str.parse() { response.headers_mut().insert(header::CONTENT_RANGE, v); }
-            if let Ok(v) = "public, max-age=86400".parse() { response.headers_mut().insert(header::CACHE_CONTROL, v); }
-
-            return response;
-        }
-    }
-
-    let stream = tokio_util::io::ReaderStream::new(file);
-    let body = axum::body::Body::from_stream(stream);
-    let total_str = total_len.to_string();
-
-    let mut response = (StatusCode::OK, body).into_response();
-    if let Ok(v) = content_type.parse() { response.headers_mut().insert(header::CONTENT_TYPE, v); }
-    if let Ok(v) = "bytes".parse() { response.headers_mut().insert(header::ACCEPT_RANGES, v); }
-    if let Ok(v) = total_str.parse() { response.headers_mut().insert(header::CONTENT_LENGTH, v); }
-    if let Ok(v) = "public, max-age=86400".parse() { response.headers_mut().insert(header::CACHE_CONTROL, v); }
-
-    response
+    serve_file_streaming_with_options(
+        file_path,
+        &headers,
+        Some(content_type),
+        Some(BOOK_ASSET_CACHE_CONTROL),
+    )
+    .await
 }

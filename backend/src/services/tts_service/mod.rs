@@ -21,8 +21,8 @@ use crate::infra::db::DbContext;
 use crate::services::traits::TtsService;
 
 use dialogue::resolve_dual_role_voices;
-use edge_client::{get_silent_mp3_buffer, is_fake_stub_mp3, is_valid_mp3_buffer};
-use engine::{record_or_touch_cache, synthesize_tasks};
+use edge_client::{get_silent_mp3_buffer, is_fake_stub_mp3};
+use engine::{query_cache_stats, record_or_touch_cache, synthesize_tasks};
 use sanitizer::{has_speakable_content, sanitize_tts_text, split_text_into_tts_chunks};
 
 pub struct TtsServiceImpl {
@@ -296,6 +296,10 @@ impl TtsService for TtsServiceImpl {
         } else {
             Ok(None)
         }
+    }
+
+    async fn get_cache_stats(&self) -> AppResult<(u64, u64)> {
+        query_cache_stats(&self.db).await
     }
 
     fn list_voices(&self) -> Value {

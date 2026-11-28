@@ -151,6 +151,7 @@ pub trait TtsService: Send + Sync {
         dialogue_voice: Option<&str>,
     ) -> AppResult<Value>;
     async fn get_audio(&self, hash: &str) -> AppResult<Option<PathBuf>>;
+    async fn get_cache_stats(&self) -> AppResult<(u64, u64)>;
     fn list_voices(&self) -> Value;
     fn get_config(&self) -> Value;
     fn update_config(&self, val: Value) -> AppResult<()>;

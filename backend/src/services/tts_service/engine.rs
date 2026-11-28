@@ -5,6 +5,15 @@ use crate::infra::db::DbContext;
 use super::dialogue::map_to_edge_voice;
 use super::edge_client::{is_valid_mp3_buffer, synthesize_via_edge_tts};
 
+pub async fn query_cache_stats(db: &DbContext) -> crate::error::AppResult<(u64, u64)> {
+    db.interact(|conn| {
+        let mut stmt = conn.prepare("SELECT COUNT(*), COALESCE(SUM(file_size), 0) FROM tts_audio_cache")?;
+        let (count, size): (i64, i64) = stmt.query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok((count.max(0) as u64, size.max(0) as u64))
+    })
+    .await
+}
+
 pub async fn record_or_touch_cache(
     db: &DbContext,
     cache_key: &str,

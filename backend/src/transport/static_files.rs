@@ -8,7 +8,8 @@ use flate2::read::GzDecoder;
 use std::fs;
 use std::io::Read;
 use crate::config::current_config;
-use crate::infra::storage::{sanitize_path, serve_file_streaming, serve_file_streaming_with_cache};
+use crate::infra::storage::sanitize_path;
+use crate::transport::file_response::{serve_file_streaming, serve_file_streaming_with_cache};
 use crate::transport::state::AppState;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_assets.rs"));

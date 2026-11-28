@@ -12,7 +12,6 @@ pub struct AppState {
     pub ai_service: Arc<dyn AiService>,
     pub tts_service: Arc<dyn TtsService>,
     pub discovery_service: Arc<dyn DiscoveryService>,
-    pub db: DbContext,
     pub config: AppConfig,
 }
 
@@ -39,7 +38,6 @@ impl AppState {
             ai_service,
             tts_service,
             discovery_service,
-            db,
             config,
         }
     }
