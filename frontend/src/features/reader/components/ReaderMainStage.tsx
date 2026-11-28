@@ -2,30 +2,61 @@ import React, { Suspense } from 'react'
 import { ReaderArticleCanvas } from './ReaderArticleCanvas'
 import { CopilotEdgeTrigger } from './CopilotEdgeTrigger'
 import { useReaderSelectionCapture } from '../hooks/useReaderSelectionCapture'
+import type {
+  useBookContent,
+  useReaderOverlaysState,
+  useReaderPdfState,
+  useReaderTypographyState,
+  useReaderViewport,
+  useReaderTtsState,
+  useReaderGestures,
+  usePaginationLayout,
+  useChapterStream,
+  useReaderBilingual,
+  useReaderCitations,
+  useReaderHighlights,
+  useReaderBookmarks,
+} from '../hooks'
 import { extractCleanSelectedText, getPdfFilterStyle } from '../helpers'
 import { FONT_CLASS_MAP } from '../constants'
 import type { getEffectiveThemeStyle } from '../constants'
-import type { BookSummary, BookChapter, HighlightItem, BookmarkItem, PdfMode } from '../types'
+import type { BookSummary, BookChapter, HighlightItem, BookmarkItem, ReturnAnchorState } from '../types'
 
 const SidebarDrawer = React.lazy(() =>
   import('../../reader-sidebar').then((m) => ({ default: m.SidebarDrawer }))
 )
 
 export interface ReaderStageController {
-  bc: { chapterIndex: number; [key: string]: any }
-  overlays: { setSelectionState: (st: any) => void; drawerOpen: boolean; [key: string]: any }
-  pdf: { pdfMode: PdfMode; [key: string]: any }
-  typo: { typography: any; effectiveLayoutMode: 'single' | 'dual'; [key: string]: any }
-  vp: { isSidebarPinned?: boolean; sidebarDockSide?: 'left' | 'right' | 'none'; windowWidth?: number; [key: string]: any }
-  tts?: any
-  gest?: any
-  pag?: any
-  stream?: any
-  bil?: any
-  cit?: any
-  hl?: any
-  bm?: any
-  [key: string]: any
+  bc: ReturnType<typeof useBookContent>
+  overlays: ReturnType<typeof useReaderOverlaysState>
+  pdf: ReturnType<typeof useReaderPdfState>
+  typo: ReturnType<typeof useReaderTypographyState>
+  vp: ReturnType<typeof useReaderViewport>
+  tts: ReturnType<typeof useReaderTtsState>
+  gest: ReturnType<typeof useReaderGestures>
+  pag: ReturnType<typeof usePaginationLayout>
+  stream: ReturnType<typeof useChapterStream>
+  bil: ReturnType<typeof useReaderBilingual>
+  cit: ReturnType<typeof useReaderCitations>
+  hl: ReturnType<typeof useReaderHighlights>
+  bm: ReturnType<typeof useReaderBookmarks>
+  articleRef: React.MutableRefObject<HTMLDivElement | null>
+  bottomSentinelRef: React.MutableRefObject<HTMLDivElement | null>
+  chapterStreamRefs: React.MutableRefObject<Record<number, HTMLDivElement | null>>
+  paragraphRefs: React.MutableRefObject<Record<number, HTMLDivElement | null>>
+  lastWheelTurnRef: React.MutableRefObject<number>
+  activeChapterObj: BookChapter
+  isContinuousSingleScroll: boolean
+  paragraphs: string[]
+  referenceDividerIdx: number
+  handlePageTurnScreen: (dir: 'prev' | 'next') => void
+  handleSelectChapter: (
+    idx: number,
+    targetParaIdx?: number,
+    highlightKw?: string,
+    returnAnchor?: ReturnAnchorState
+  ) => void
+  handleReturnToAnchor: () => void
 }
 
 export interface ReaderMainStageProps {
@@ -82,7 +113,7 @@ export const ReaderMainStage: React.FC<ReaderMainStageProps> = (props) => {
       <main
         onClick={(e) => {
           if (c.overlays.copilotModal?.isOpen) {
-            c.overlays.setCopilotModal((p: any) => ({ ...p, isOpen: false }))
+            c.overlays.setCopilotModal((p) => ({ ...p, isOpen: false }))
             return
           }
           if (e.target === e.currentTarget && (isPaged || isPdfPageCanvas)) {
@@ -102,7 +133,7 @@ export const ReaderMainStage: React.FC<ReaderMainStageProps> = (props) => {
           readingEstimateText={readingEstimateText}
           onCanvasClick={(e) => {
             if (c.overlays.copilotModal?.isOpen) {
-              c.overlays.setCopilotModal((p: any) => ({ ...p, isOpen: false }))
+              c.overlays.setCopilotModal((p) => ({ ...p, isOpen: false }))
               return
             }
             if (Date.now() - lastSelectionTimeRef.current < 450) return
@@ -139,7 +170,7 @@ export const ReaderMainStage: React.FC<ReaderMainStageProps> = (props) => {
           returnAnchor={c.overlays.returnAnchor}
           onReturnAnchorClick={c.handleReturnToAnchor}
           pdfEyeCareFilter={c.pdf.pdfEyeCareFilter}
-          onTogglePdfEyeCareFilter={() => c.pdf.setPdfEyeCareFilter((v: boolean) => !v)}
+          onTogglePdfEyeCareFilter={() => c.pdf.setPdfEyeCareFilter((v) => !v)}
           onSwitchPdfMode={c.pdf.setPdfMode}
           onSelectPdfCanvasPage={c.pdf.setPdfCanvasPage}
           pdfCanvasPage={c.pdf.pdfCanvasPage}

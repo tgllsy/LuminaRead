@@ -5,6 +5,8 @@ import type {
   FullTextSearchResponse,
   FullTextChapterHit,
   ReaderTypography,
+  ExportMarkdownResponse,
+  SyncLifeOsResponse,
 } from '../../shared/types'
 
 export type SidebarDrawerTab = 'toc' | 'search' | 'notes' | 'bookmarks' | 'highlights'
@@ -34,15 +36,6 @@ export interface MindmapLayout {
   nodes: MindmapNode[]
   totalHeight: number
   rootY: number
-}
-
-export interface ExportMarkdownResponse {
-  markdown?: string
-  filename?: string
-}
-
-export interface SyncLifeOsResponse {
-  summary?: string
 }
 
 export interface SidebarDrawerProps {
@@ -78,4 +71,6 @@ export type {
   FullTextSearchResponse,
   FullTextChapterHit,
   ReaderTypography,
+  ExportMarkdownResponse,
+  SyncLifeOsResponse,
 }

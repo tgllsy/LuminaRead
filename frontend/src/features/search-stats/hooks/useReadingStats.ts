@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { searchStatsApi } from '../api'
+import { exportApi, downloadMarkdownFile } from '../../../shared/api'
 import { DEFAULT_BOOK_ID } from '../constants'
-import { downloadMarkdownFile } from '../helpers'
 import type { BookSummary, StatsOverview } from '../types'
 
 export interface UseReadingStatsOptions {
@@ -47,7 +47,7 @@ export function useReadingStats({
 
   const handleExportObsidian = useCallback(async () => {
     if (!selectedBookId) return
-    const data = await searchStatsApi.exportMarkdown(selectedBookId)
+    const data = await exportApi.exportMarkdown(selectedBookId)
     if (data?.markdown) {
       setExportPreview(data.markdown)
       downloadMarkdownFile(data.markdown, data.filename || '读书笔记.md')
@@ -56,7 +56,7 @@ export function useReadingStats({
 
   const handleSyncLifeOS = useCallback(async () => {
     if (!selectedBookId) return
-    const data = await searchStatsApi.syncLifeOs(selectedBookId)
+    const data = await exportApi.syncLifeOs(selectedBookId)
     if (data?.summary) {
       setLifeOsMessage(data.summary)
     }

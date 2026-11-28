@@ -1,10 +1,5 @@
 import { apiClient } from '../../../shared/api'
-import type {
-  FullTextSearchResponse,
-  ExportMarkdownResponse,
-  SyncLifeOsResponse,
-  HighlightItem,
-} from '../types'
+import type { FullTextSearchResponse, HighlightItem } from '../types'
 
 export const sidebarApi = {
   /**
@@ -15,24 +10,6 @@ export const sidebarApi = {
       `/api/books/${encodeURIComponent(bookId)}/search`,
       { params: { q: query.trim() } }
     )
-  },
-
-  /**
-   * 导出书籍笔记为 Markdown 格式
-   */
-  async exportMarkdown(bookId: string): Promise<ExportMarkdownResponse> {
-    return await apiClient.get<ExportMarkdownResponse>(
-      `/api/export/markdown/${encodeURIComponent(bookId)}`
-    )
-  },
-
-  /**
-   * 推送划线笔记至本地 LifeOS 知识库
-   */
-  async syncLifeOs(bookId: string): Promise<SyncLifeOsResponse> {
-    return await apiClient.post<SyncLifeOsResponse>('/api/export/lifeos', {
-      book_id: bookId,
-    })
   },
 
   /**

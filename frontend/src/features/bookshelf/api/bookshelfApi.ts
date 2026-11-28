@@ -1,4 +1,5 @@
 import { apiClient } from '../../../shared/api'
+import type { HighlightItem } from '../../../shared/types'
 import type { BookSummary, ReadingLibrary, LibraryFormData } from '../types'
 
 interface LibrariesResponse {
@@ -85,8 +86,10 @@ export const bookshelfApi = {
     await apiClient.post('/api/books/upload/fail', { bookId, error })
   },
 
-  async fetchDailyReviews(): Promise<any[]> {
-    const data = await apiClient.get<{ highlights?: any[]; reviews?: any[] }>('/api/highlights/daily-review')
+  async fetchDailyReviews(): Promise<HighlightItem[]> {
+    const data = await apiClient.get<{ highlights?: HighlightItem[]; reviews?: HighlightItem[] }>(
+      '/api/highlights/daily-review'
+    )
     const list = data?.highlights ?? data?.reviews
     return Array.isArray(list) ? list : []
   },

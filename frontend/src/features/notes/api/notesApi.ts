@@ -89,15 +89,4 @@ export const notesApi = {
   async deleteAiConversation(convId: string): Promise<void> {
     await apiClient.delete(`/api/ai/conversations/${encodeURIComponent(convId)}`)
   },
-
-  async exportMarkdown(bookId: string): Promise<string> {
-    const res = await apiClient.get<{ markdown?: string }>(
-      `/api/export/markdown/${encodeURIComponent(bookId)}`
-    )
-    return res.markdown || ''
-  },
-
-  async exportLifeOs(bookId: string): Promise<any> {
-    return await apiClient.post('/api/export/lifeos', { book_id: bookId })
-  },
 }

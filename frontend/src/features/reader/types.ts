@@ -8,12 +8,12 @@ import type {
   JumpTarget,
   PdfBookMeta,
   BookChapter,
-} from '../../shared/types'
-import type { PageSpread, PageSliceItem } from '../../utils/paginationEngine'
-import type {
+  ParagraphSemanticStyle,
   TtsAudioStatus,
   TtsCheckpoint,
-} from '../audio-tts'
+  PlayParagraphRequest,
+} from '../../shared/types'
+import type { PageSpread, PageSliceItem } from '../../utils/paginationEngine'
 
 export interface ReaderWorkspaceProps {
   activeBookId: string
@@ -36,20 +36,6 @@ export interface ReaderWorkspaceProps {
 
 export type PdfMode = 'hybrid' | 'page_canvas' | 'text_only'
 export type PdfSpreadMode = 'single' | 'double'
-
-export type ParagraphSemanticStyle =
-  | 'normal'
-  | 'heading_1'
-  | 'heading_2'
-  | 'heading_3'
-  | 'subheading'
-  | 'caption'
-  | 'attribution'
-  | 'blockquote'
-  | 'list_item'
-  | 'code_block'
-  | 'divider'
-  | 'meta_line'
 
 export interface SelectionState {
   text: string
@@ -106,12 +92,6 @@ export interface LightboxImageState {
   pageNum?: number
 }
 
-export interface PlayParagraphRequest {
-  nonce: number
-  chapterIndex: number
-  paragraphIndex: number
-}
-
 export type ScrollTarget =
   | { type: 'top' }
   | { type: 'none' }
@@ -127,10 +107,12 @@ export type {
   JumpTarget,
   PdfBookMeta,
   BookChapter,
+  ParagraphSemanticStyle,
   PageSpread,
   PageSliceItem,
   TtsAudioStatus,
   TtsCheckpoint,
+  PlayParagraphRequest,
 }
 
 export interface UseReaderChapterSelectOptions {

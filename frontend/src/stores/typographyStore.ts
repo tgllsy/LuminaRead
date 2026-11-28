@@ -1,10 +1,16 @@
 import { create } from 'zustand'
 import type { ReaderTypography } from '../shared/types'
+import {
+  STORAGE_KEYS,
+  readStorageString,
+  writeStorageJson,
+  writeStorageString,
+} from '../shared/storage/safeStorage'
 import { resolveNextChineseVariant } from '../utils/chineseConversion'
 
-const TYPOGRAPHY_STORAGE_KEY = 'luminaread_typography_v2'
+const TYPOGRAPHY_STORAGE_KEY = STORAGE_KEYS.TYPOGRAPHY_SETTINGS
 const LEGACY_TYPOGRAPHY_STORAGE_KEY = 'luminaread_typography_v1'
-const SIDEBAR_PIN_STORAGE_KEY = 'luminaread_sidebar_pinned'
+const SIDEBAR_PIN_STORAGE_KEY = STORAGE_KEYS.SIDEBAR_PINNED
 const SIDEBAR_DOCK_SIDE_KEY = 'lumina_sidebar_dock_side'
 
 const DEFAULT_TYPOGRAPHY: ReaderTypography = {
@@ -29,9 +35,8 @@ const DEFAULT_TYPOGRAPHY: ReaderTypography = {
 function loadSavedTypography(): ReaderTypography {
   try {
     const saved =
-      typeof window !== 'undefined'
-        ? localStorage.getItem(TYPOGRAPHY_STORAGE_KEY) || localStorage.getItem(LEGACY_TYPOGRAPHY_STORAGE_KEY)
-        : null
+      readStorageString(TYPOGRAPHY_STORAGE_KEY) ||
+      readStorageString(LEGACY_TYPOGRAPHY_STORAGE_KEY)
     if (saved) {
       const parsed = JSON.parse(saved)
       if (parsed.lineHeight === 1.5) parsed.lineHeight = 1.15
@@ -64,16 +69,12 @@ function loadSavedTypography(): ReaderTypography {
 }
 
 function loadSavedSidebarPin(): boolean {
-  try {
-    if (typeof window === 'undefined') return true
-    const dockSide = localStorage.getItem(SIDEBAR_DOCK_SIDE_KEY)
-    if (dockSide === 'left' || dockSide === 'right') return true
-    if (dockSide === 'none') return false
-    const saved = localStorage.getItem(SIDEBAR_PIN_STORAGE_KEY)
-    return saved !== null ? saved === 'true' : true
-  } catch {
-    return true
-  }
+  if (typeof window === 'undefined') return true
+  const dockSide = readStorageString(SIDEBAR_DOCK_SIDE_KEY)
+  if (dockSide === 'left' || dockSide === 'right') return true
+  if (dockSide === 'none') return false
+  const saved = readStorageString(SIDEBAR_PIN_STORAGE_KEY)
+  return saved !== null ? saved === 'true' : true
 }
 
 interface TypographyStoreState {
@@ -95,11 +96,7 @@ export const useTypographyStore = create<TypographyStoreState>((set) => ({
     set((state) => {
       const next =
         typeof updater === 'function' ? updater(state.typography) : { ...state.typography, ...updater }
-      try {
-        localStorage.setItem(TYPOGRAPHY_STORAGE_KEY, JSON.stringify(next))
-      } catch {
-        // ignore
-      }
+      writeStorageJson(TYPOGRAPHY_STORAGE_KEY, next)
       return { typography: next }
     }),
 
@@ -107,23 +104,15 @@ export const useTypographyStore = create<TypographyStoreState>((set) => ({
     set((state) => {
       const nextVariant = resolveNextChineseVariant(state.typography.chineseVariant, sampleText)
       const next: ReaderTypography = { ...state.typography, chineseVariant: nextVariant }
-      try {
-        localStorage.setItem(TYPOGRAPHY_STORAGE_KEY, JSON.stringify(next))
-      } catch {
-        // ignore
-      }
+      writeStorageJson(TYPOGRAPHY_STORAGE_KEY, next)
       return { typography: next }
     }),
 
   toggleSidebarPin: () =>
     set((state) => {
       const next = !state.isSidebarPinned
-      try {
-        localStorage.setItem(SIDEBAR_PIN_STORAGE_KEY, String(next))
-        localStorage.setItem(SIDEBAR_DOCK_SIDE_KEY, next ? 'left' : 'none')
-      } catch {
-        // ignore
-      }
+      writeStorageString(SIDEBAR_PIN_STORAGE_KEY, String(next))
+      writeStorageString(SIDEBAR_DOCK_SIDE_KEY, next ? 'left' : 'none')
       return { isSidebarPinned: next }
     }),
 }))

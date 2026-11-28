@@ -13,7 +13,7 @@ import {
   ReaderModalsLayer, ReaderLoadingFallback, ReaderMainStage,
 } from './components'
 import { stopLocalTts } from '../audio-tts/helpers/globalTtsCoordinator'
-import { HeaderTtsIsland } from '../../app/components/HeaderTtsIsland'
+import { HeaderTtsIsland } from '../../shared/ui/HeaderTtsIsland'
 import { useTypographyStore } from '../../stores/typographyStore'
 
 function useReaderCoreData(props: ReaderWorkspaceProps) {

@@ -28,15 +28,4 @@ export function formatDateShort(dateStr: string): string {
   return dateStr.slice(5)
 }
 
-/**
- * 触发浏览器端下载 Markdown 笔记文件
- */
-export function downloadMarkdownFile(markdown: string, filename: string = '读书笔记.md'): void {
-  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-}
+export { downloadMarkdownFile } from '../../shared/api'

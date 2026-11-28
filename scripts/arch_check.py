@@ -175,7 +175,9 @@ def check_frontend() -> dict[str, list[str]]:
             dst_top = dst_rel.parts[0]
             dst_feat = feat_of(target)
 
-            if src_top in ("stores", "shared", "utils") and dst_top == "features":
+            if src_top in ("stores", "shared", "utils") and dst_top in ("features", "app"):
+                violations["fe_layer_inversion"].append(f"{rel_str} -> {dst_rel.as_posix()}")
+            if src_top == "features" and dst_top == "app":
                 violations["fe_layer_inversion"].append(f"{rel_str} -> {dst_rel.as_posix()}")
 
             if src_feat and dst_feat and src_feat != dst_feat:

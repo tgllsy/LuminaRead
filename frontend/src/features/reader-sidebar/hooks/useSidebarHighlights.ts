@@ -1,7 +1,6 @@
 import { useState, useCallback } from 'react'
 import type { BookSummary, NotesViewMode } from '../types'
-import { sidebarApi } from '../api'
-import { triggerMarkdownDownload } from '../helpers'
+import { exportApi, downloadMarkdownFile } from '../../../shared/api'
 import {
   MIN_MINDMAP_ZOOM,
   MAX_MINDMAP_ZOOM,
@@ -18,9 +17,9 @@ export function useSidebarHighlights(book: BookSummary) {
 
   const handleExportMd = useCallback(async () => {
     try {
-      const data = await sidebarApi.exportMarkdown(book.id)
+      const data = await exportApi.exportMarkdown(book.id)
       if (data.markdown) {
-        triggerMarkdownDownload(
+        downloadMarkdownFile(
           data.markdown,
           data.filename || `《${book.title}》笔记.md`
         )
@@ -32,7 +31,7 @@ export function useSidebarHighlights(book: BookSummary) {
 
   const handlePushLifeOS = useCallback(async () => {
     try {
-      const data = await sidebarApi.syncLifeOs(book.id)
+      const data = await exportApi.syncLifeOs(book.id)
       if (data.summary) {
         setSyncMsg(data.summary)
         setTimeout(() => setSyncMsg(''), SYNC_MSG_TIMEOUT_MS)

@@ -4,6 +4,8 @@ import type {
   JumpTarget,
   FullTextChapterHit,
   FullTextSearchResponse,
+  ExportMarkdownResponse,
+  SyncLifeOsResponse,
 } from '../../shared/types'
 
 export interface HeatmapCell {
@@ -27,25 +29,6 @@ export interface StatsOverview {
   heatmap: HeatmapCell[]
 }
 
-export interface ExportMarkdownResponse {
-  book_id: string
-  filename?: string
-  markdown: string
-  highlights_count?: number
-  ai_conversations_count?: number
-}
-
-export interface SyncLifeOsResponse {
-  success?: boolean
-  lifeos_online?: boolean
-  note_id?: string
-  synced_at?: string
-  target?: string
-  cards_created?: number
-  summary?: string
-  error?: string
-}
-
 export interface GlobalSearchModalProps {
   isOpen: boolean
   onClose: () => void
@@ -67,4 +50,6 @@ export type {
   JumpTarget,
   FullTextChapterHit,
   FullTextSearchResponse,
+  ExportMarkdownResponse,
+  SyncLifeOsResponse,
 }

@@ -1,6 +1,6 @@
 import React from 'react'
 import { BookOpen, Compass, Search, Highlighter, Plus } from 'lucide-react'
-import { HeaderTtsIsland } from './HeaderTtsIsland'
+import { HeaderTtsIsland } from '../../shared/ui/HeaderTtsIsland'
 import { ProfileDropdown } from './ProfileDropdown'
 
 export type NavPage = 'shelf' | 'discovery' | 'search' | 'stats' | 'sources' | 'notes' | 'tts'

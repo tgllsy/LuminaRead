@@ -12,7 +12,7 @@ import {
   AiWorkbenchModal,
   CreateNoteModal,
 } from './components'
-import { notesApi } from './api'
+import { exportApi, downloadMarkdownFile } from '../../shared/api'
 
 function useNotesExportAndFollowUp(
   selectedBookId: string,
@@ -25,16 +25,9 @@ function useNotesExportAndFollowUp(
     if (selectedBookId === 'all') {
       showToast('正在合并导出全馆所有书籍笔记...')
       try {
-        const results = await Promise.all(books.map((b) => notesApi.exportMarkdown(b.id).catch(() => '')))
-        const combined = results.filter(Boolean).join('\n\n---\n\n')
-        if (!combined.trim()) return showToast('全馆暂无已划线或笔记可导出')
-        const blob = new Blob([combined], { type: 'text/markdown;charset=utf-8' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `阅境全馆笔记总汇.md`
-        a.click()
-        URL.revokeObjectURL(url)
+        const res = await exportApi.exportMarkdown('all')
+        if (!res?.markdown?.trim()) return showToast('全馆暂无已划线或笔记可导出')
+        downloadMarkdownFile(res.markdown, res.filename || '阅境全馆笔记总汇.md')
         showToast('全馆 Markdown 笔记已成功合并导出下载')
       } catch {
         showToast('全馆笔记导出失败')
@@ -44,14 +37,8 @@ function useNotesExportAndFollowUp(
 
     const targetId = selectedBookId
     try {
-      const md = await notesApi.exportMarkdown(targetId)
-      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `阅境笔记_${targetId}.md`
-      a.click()
-      URL.revokeObjectURL(url)
+      const res = await exportApi.exportMarkdown(targetId)
+      downloadMarkdownFile(res?.markdown || '', res?.filename || `阅境笔记_${targetId}.md`)
       showToast('Markdown 笔记已成功导出下载')
     } catch {
       showToast('导出 Markdown 失败')
@@ -60,23 +47,16 @@ function useNotesExportAndFollowUp(
 
   const handleExportLifeOs = async () => {
     if (books.length === 0) return showToast('书架尚无图书可导出')
-    if (selectedBookId === 'all') {
-      showToast('正在批量同步全馆笔记至 LifeOS...')
-      try {
-        await Promise.all(books.map((b) => notesApi.exportLifeOs(b.id).catch(() => {})))
-        showToast('已将全馆书籍笔记同步至 LifeOS 知识库')
-      } catch {
-        showToast('LifeOS 全馆同步失败')
-      }
-      return
-    }
-
-    const targetId = selectedBookId
     try {
-      await notesApi.exportLifeOs(targetId)
-      showToast('已导出至 LifeOS 知识库结构')
+      const res = await exportApi.syncLifeOs(selectedBookId === 'all' ? undefined : selectedBookId)
+      showToast(
+        res?.summary ||
+          (selectedBookId === 'all'
+            ? '已将全馆书籍笔记同步至 LifeOS 知识库'
+            : '已导出至 LifeOS 知识库结构')
+      )
     } catch {
-      showToast('导出 LifeOS 失败')
+      showToast(selectedBookId === 'all' ? 'LifeOS 全馆同步失败' : '导出 LifeOS 失败')
     }
   }
 

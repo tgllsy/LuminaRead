@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Headphones, Play, Pause, ChevronDown, X } from 'lucide-react'
 import type { TtsAudioStatus, TtsCheckpoint } from '../../features/audio-tts'
-import { useDraggableCapsule } from '../hooks/useDraggableCapsule'
+import { useDraggableCapsule } from '../../shared/hooks/useDraggableCapsule'
 
 interface GlobalListeningCapsuleProps {
   status: TtsAudioStatus
