@@ -12,7 +12,7 @@ import {
   ReaderTopNavbar, ReaderBottomBar, DesktopFloatingToolbar,
   ReaderModalsLayer, ReaderLoadingFallback, ReaderMainStage,
 } from './components'
-import { stopLocalTts } from '../audio-tts/helpers/globalTtsCoordinator'
+import { requestStopLocalTts } from '../../stores/ttsStopBridge'
 import { HeaderTtsIsland } from '../../shared/ui/HeaderTtsIsland'
 import { useTypographyStore } from '../../stores/typographyStore'
 
@@ -185,7 +185,7 @@ export const ReaderWorkspace: React.FC<ReaderWorkspaceProps> = (props) => {
     return () => { document.documentElement.classList.remove('eink-mode') }
   }, [isHidden, c.typo.typography.eInkMode, c.typo.typography.theme])
 
-  useEffect(() => () => { stopLocalTts(`ReaderWorkspace unmounted for book ${activeBookId}`) }, [activeBookId])
+  useEffect(() => () => { requestStopLocalTts(`ReaderWorkspace unmounted for book ${activeBookId}`) }, [activeBookId])
 
   if (!c.bc.contentData || c.bc.contentData.book.id !== activeBookId) {
     return <ReaderLoadingFallback isHidden={isHidden} fallbackBook={allBooks.find((b) => b.id === activeBookId)} loadError={c.bc.loadError} onRetry={c.bc.retry} onBackToShelf={onBackToShelf} />

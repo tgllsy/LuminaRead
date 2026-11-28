@@ -1,4 +1,4 @@
-.PHONY: all build build-frontend build-backend test dev-frontend dev-backend clean clean-data
+.PHONY: all build build-frontend build-backend test test-frontend test-backend arch-check check dev-frontend dev-backend clean clean-data
 
 # 交叉编译工具链前缀：默认留空 = 直接使用系统自带 gcc/g++/ar
 # 如需交叉编译可覆盖，例如：make build-backend TOOLCHAIN=/opt/toolchain/bin/x86_64-linux-gnu-
@@ -29,9 +29,21 @@ build-backend:
 	cp -f backend/target/release/luminaread ./luminaread
 	strip --strip-all -R .comment -R .note -R .note.ABI-tag -R .note.gnu.build-id ./luminaread 2>/dev/null || true
 
-# 单元测试
-test:
+# 架构守卫检查（CI 门禁同款）
+arch-check:
+	python3 scripts/arch_check.py --strict
+
+# 单元测试（前后端全量）
+test: test-backend test-frontend
+
+test-backend:
 	cd backend && cargo test
+
+test-frontend:
+	cd frontend && npm run typecheck && npm test
+
+# 全量质量门禁（架构守卫 + 前后端测试 + 前端构建）
+check: arch-check test-backend test-frontend build-frontend
 
 # 前端独立开发
 dev-frontend:
