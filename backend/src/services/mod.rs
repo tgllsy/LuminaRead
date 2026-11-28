@@ -1,6 +1,7 @@
 pub mod ai_service;
 pub mod book_service;
 pub mod discovery_service;
+pub mod export_service;
 pub mod library_service;
 pub mod reader_service;
 pub mod traits;

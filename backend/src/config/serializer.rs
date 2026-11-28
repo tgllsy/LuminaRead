@@ -42,6 +42,9 @@ pub fn apply_env_overrides(cfg: &mut AppConfig) {
     if let Ok(mb) = std::env::var("MAX_UPLOAD_MB") {
         if let Ok(v) = mb.parse::<usize>() { cfg.max_upload_mb = v.max(1); }
     }
+    if let Ok(token) = std::env::var("ADMIN_TOKEN") {
+        cfg.admin_token = token.trim().to_string();
+    }
 }
 
 pub fn apply_file_content(cfg: &mut AppConfig, content: &str) {

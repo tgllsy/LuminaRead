@@ -97,6 +97,8 @@ pub struct AppConfig {
     pub request_timeout_secs: u64,
     pub clean_cache_on_start: bool,
     pub reset_db_on_start: bool,
+    #[serde(skip_serializing, default)]
+    pub admin_token: String,
     pub endpoints: EndpointsConfig,
     pub ai: AiConfig,
 }
@@ -149,9 +151,71 @@ impl AppConfig {
             request_timeout_secs: 15,
             clean_cache_on_start: false,
             reset_db_on_start: false,
+            admin_token: std::env::var("ADMIN_TOKEN").unwrap_or_default().trim().to_string(),
             endpoints: EndpointsConfig::default(),
             ai: AiConfig::default(),
         }
+    }
+
+    /// Canonical public JSON projection with secret masking for `/api/config`.
+    pub fn to_public_json(&self, include_storage: bool) -> serde_json::Value {
+        let mut obj = serde_json::Map::new();
+        obj.insert("ok".to_string(), serde_json::json!(true));
+        obj.insert(
+            "config_file".to_string(),
+            serde_json::json!(
+                self.config_file
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("config.toml")
+            ),
+        );
+        obj.insert(
+            "server".to_string(),
+            serde_json::json!({
+                "host": self.host,
+                "port": self.port,
+                "api_prefix": self.api_prefix,
+                "api_base_url": self.api_base_url,
+                "log_level": self.log_level,
+                "max_upload_mb": self.max_upload_mb,
+                "prefer_external_dist": self.prefer_external_dist,
+            }),
+        );
+        if include_storage {
+            obj.insert(
+                "storage".to_string(),
+                serde_json::json!({
+                    "data_dir": self.data_dir.to_string_lossy(),
+                    "db_path": self.db_path.to_string_lossy(),
+                    "dist_dir": self.dist_dir.to_string_lossy(),
+                    "books_dir": self.books_dir.to_string_lossy(),
+                    "covers_dir": self.covers_dir.to_string_lossy(),
+                    "pdf_cache_dir": self.pdf_cache_dir.to_string_lossy(),
+                    "tts_cache_dir": self.tts_cache_dir.to_string_lossy(),
+                }),
+            );
+        }
+        obj.insert(
+            "network".to_string(),
+            serde_json::json!({
+                "proxy_url": self.proxy_url,
+                "connect_timeout_secs": self.connect_timeout_secs,
+                "request_timeout_secs": self.request_timeout_secs,
+            }),
+        );
+        obj.insert("endpoints".to_string(), serde_json::json!(self.endpoints));
+        obj.insert(
+            "ai".to_string(),
+            serde_json::json!({
+                "api_key": if self.ai.api_key.is_empty() { "" } else { "******" },
+                "api_base_url": self.ai.api_base_url,
+                "model": self.ai.model,
+                "temperature": self.ai.temperature,
+                "max_tokens": self.ai.max_tokens,
+            }),
+        );
+        serde_json::Value::Object(obj)
     }
 
     pub fn recompute_derived_paths(&mut self, explicit_db: Option<PathBuf>) {

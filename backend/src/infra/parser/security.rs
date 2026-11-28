@@ -274,37 +274,6 @@ pub fn is_chapter_heading(line: &str) -> bool {
     false
 }
 
-fn decode_numeric_entities(input: &str) -> String {
-    if !input.contains("&#") {
-        return input.to_string();
-    }
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(start) = rest.find("&#") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        if let Some(semi) = after.find(';') {
-            if semi > 0 && semi <= 8 {
-                let token = &after[..semi];
-                let parsed = if let Some(hex) = token.strip_prefix('x').or_else(|| token.strip_prefix('X')) {
-                    u32::from_str_radix(hex, 16).ok()
-                } else {
-                    token.parse::<u32>().ok()
-                };
-                if let Some(code) = parsed.and_then(char::from_u32) {
-                    out.push(code);
-                    rest = &after[semi + 1..];
-                    continue;
-                }
-            }
-        }
-        out.push_str("&#");
-        rest = after;
-    }
-    out.push_str(rest);
-    out
-}
-
 pub fn strip_html_tags(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut in_tag = false;
@@ -366,25 +335,7 @@ pub fn strip_html_tags(html: &str) -> String {
         }
     }
 
-    let replaced = out
-        .replace("&nbsp;", " ")
-        .replace("&#160;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&ldquo;", "“")
-        .replace("&rdquo;", "”")
-        .replace("&lsquo;", "‘")
-        .replace("&rsquo;", "’")
-        .replace("&mdash;&mdash;", "——")
-        .replace("&mdash;", "—")
-        .replace("&ndash;", "–")
-        .replace("&hellip;", "…");
-
-    decode_numeric_entities(&replaced)
+    crate::infra::parser::html_converter::decode_html_entities(&out)
         .split('\n')
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())

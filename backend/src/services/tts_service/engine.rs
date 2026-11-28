@@ -72,18 +72,7 @@ pub async fn synthesize_chunk_mp3(
 
     let custom_ep = cfg.endpoints.custom_tts_url.trim();
     if !custom_ep.is_empty() {
-        let fallback_client;
-        let c = match client {
-            Some(cl) => cl,
-            None => {
-                fallback_client = reqwest::Client::builder()
-                    .timeout(std::time::Duration::from_secs(6))
-                    .connect_timeout(std::time::Duration::from_secs(3))
-                    .build()
-                    .unwrap_or_default();
-                &fallback_client
-            }
-        };
+        let c = client.unwrap_or_else(|| crate::infra::http::shared_client());
         if let Ok(resp) = c.get(custom_ep).query(&[("text", chunk), ("voice", voice)]).send().await {
             if resp.status().is_success() {
                 if let Ok(bytes) = resp.bytes().await {

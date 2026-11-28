@@ -1,57 +1,50 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use serde_json::Value;
 
 use crate::domain::traits::SourceRepository;
 use crate::error::{AppResult, DomainError};
+use crate::infra::http::{build_client, HttpClientOptions};
+
 use super::sanitizer::is_safe_external_url;
+
+fn valid_http_proxy(candidate: &str) -> Option<String> {
+    let t = candidate.trim();
+    if t.starts_with("http://") || t.starts_with("https://") {
+        Some(t.to_string())
+    } else {
+        None
+    }
+}
 
 pub async fn resolve_effective_proxy(
     source_repo: &dyn SourceRepository,
     explicit_proxy: Option<&str>,
     source_id: Option<&str>,
 ) -> String {
-    if let Some(ep) = explicit_proxy {
-        let t = ep.trim();
-        if t.starts_with("http://") || t.starts_with("https://") {
-            return t.to_string();
-        }
+    if let Some(ep) = explicit_proxy.and_then(valid_http_proxy) {
+        return ep;
     }
     if let Ok(sources) = source_repo.list_sources().await {
         if let Some(sid) = source_id {
-            if let Some(found) = sources.iter().find(|s| s.id == sid) {
-                if let Some(ref p) = found.proxy_url {
-                    let t = p.trim();
-                    if t.starts_with("http://") || t.starts_with("https://") {
-                        return t.to_string();
-                    }
-                }
+            if let Some(found) = sources
+                .iter()
+                .find(|s| s.id == sid)
+                .and_then(|s| s.proxy_url.as_deref())
+                .and_then(valid_http_proxy)
+            {
+                return found;
             }
         }
         if let Some(any_p) = sources
             .iter()
             .filter_map(|s| s.proxy_url.as_deref())
-            .map(|s| s.trim())
-            .find(|s| s.starts_with("http://") || s.starts_with("https://"))
+            .find_map(valid_http_proxy)
         {
-            return any_p.to_string();
-        }
-    }
-    if let Ok(env_p) = std::env::var("HTTPS_PROXY")
-        .or_else(|_| std::env::var("HTTP_PROXY"))
-        .or_else(|_| std::env::var("https_proxy"))
-        .or_else(|_| std::env::var("http_proxy"))
-    {
-        let t = env_p.trim();
-        if t.starts_with("http://") || t.starts_with("https://") {
-            return t.to_string();
+            return any_p;
         }
     }
     let cfg_proxy = crate::config::current_config().proxy_url;
-    let t = cfg_proxy.trim();
-    if t.starts_with("http://") || t.starts_with("https://") {
-        return t.to_string();
-    }
-    String::new()
+    valid_http_proxy(&cfg_proxy).unwrap_or_default()
 }
 
 pub async fn test_source_connection(
@@ -79,17 +72,19 @@ pub async fn test_source_connection(
 
     let effective_proxy = resolve_effective_proxy(source_repo, proxy_url, source_id).await;
     let start = Instant::now();
-    let mut builder = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .connect_timeout(Duration::from_secs(3))
-        .user_agent("Mozilla/5.0 (X11; Linux x86_64) LuminaRead/2.0");
-    if !effective_proxy.is_empty() {
-        if let Ok(p) = reqwest::Proxy::all(&effective_proxy) {
-            builder = builder.proxy(p);
-        }
-    }
+    let client_opt = build_client(HttpClientOptions {
+        timeout_secs: 5,
+        connect_timeout_secs: 3,
+        proxy_url: if effective_proxy.is_empty() {
+            None
+        } else {
+            Some(effective_proxy.as_str())
+        },
+        user_agent: Some("Mozilla/5.0 (X11; Linux x86_64) LuminaRead/2.0"),
+        ..HttpClientOptions::default()
+    });
 
-    let (status_str, message, latency_ms) = if let Ok(client) = builder.build() {
+    let (status_str, message, latency_ms) = if let Some(client) = client_opt {
         match client.head(&target_url).send().await {
             Ok(resp) => {
                 let elapsed = (start.elapsed().as_millis() as i64).max(8);

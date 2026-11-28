@@ -34,13 +34,13 @@ pub struct TtsServiceImpl {
 
 impl TtsServiceImpl {
     pub fn new(db: DbContext, config: AppConfig) -> Self {
-        let http_client = reqwest::Client::builder()
-            .pool_idle_timeout(std::time::Duration::from_secs(90))
-            .pool_max_idle_per_host(32)
-            .tcp_nodelay(true)
-            .connect_timeout(std::time::Duration::from_secs(5))
-            .build()
-            .unwrap_or_default();
+        let http_client = crate::infra::http::build_client(crate::infra::http::HttpClientOptions {
+            timeout_secs: 15,
+            connect_timeout_secs: 5,
+            pool_max_idle_per_host: Some(32),
+            ..crate::infra::http::HttpClientOptions::default()
+        })
+        .unwrap_or_default();
         Self {
             db,
             config,

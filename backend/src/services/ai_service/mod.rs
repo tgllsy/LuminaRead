@@ -55,7 +55,58 @@ impl AiService for AiServiceImpl {
         self.conv_repo.list(book_id, q).await
     }
 
-    async fn create_conversation(&self, conv: AiConversation) -> AppResult<AiConversation> {
+    async fn create_conversation(&self, mut conv: AiConversation) -> AppResult<AiConversation> {
+        if conv.answer_content.trim().is_empty() {
+            let ch_idx = conv.chapter_index.max(0) as usize;
+            let p_idx = conv.paragraph_index.max(0) as usize;
+            if let Ok(copilot_res) = self
+                .copilot(CopilotRequestDto {
+                    mode: conv.mode.clone(),
+                    book_id: conv.book_id.clone(),
+                    book_title: if conv.book_title.is_empty() {
+                        None
+                    } else {
+                        Some(conv.book_title.clone())
+                    },
+                    chapter_index: Some(ch_idx),
+                    current_chapter_index: Some(ch_idx),
+                    chapter_title: conv.chapter_title.clone(),
+                    paragraph_index: Some(p_idx),
+                    selected_text: conv.selected_text.clone(),
+                    question: if conv.question.is_empty() {
+                        None
+                    } else {
+                        Some(conv.question.clone())
+                    },
+                    current_percentage: None,
+                    skip_log: Some(true),
+                    history: None,
+                })
+                .await
+            {
+                if conv.answer_title.trim().is_empty() {
+                    conv.answer_title = copilot_res
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("AI 伴读深度解析")
+                        .to_string();
+                }
+                conv.answer_content = copilot_res
+                    .get("content")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if conv.engine.is_none() {
+                    conv.engine = copilot_res
+                        .get("engine")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                }
+                if conv.follow_ups_json.is_none() {
+                    conv.follow_ups_json = copilot_res.get("follow_ups").map(|v| v.to_string());
+                }
+            }
+        }
         self.conv_repo.create(&conv).await?;
         Ok(conv)
     }

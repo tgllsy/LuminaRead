@@ -1,8 +1,8 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
 
 use crate::infra::db::DbContext;
+use crate::infra::http::{build_client, HttpClientOptions};
 
 pub fn sha256_hex(input: &str) -> String {
     let mut hasher = Sha256::new();
@@ -23,25 +23,17 @@ pub fn is_mostly_english_text(text: &str) -> bool {
     latin > cjk * 2 && latin > 3
 }
 
-static TRANSLATE_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-
-fn get_translate_client() -> &'static reqwest::Client {
-    TRANSLATE_CLIENT.get_or_init(|| {
-        let cfg = crate::config::current_config();
-        let env_proxy = cfg.proxy_url.trim().to_string();
-        let mut builder = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(6))
-            .connect_timeout(std::time::Duration::from_secs(3))
-            .pool_idle_timeout(std::time::Duration::from_secs(90))
-            .pool_max_idle_per_host(16)
-            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0");
-        if !env_proxy.is_empty() {
-            if let Ok(p) = reqwest::Proxy::all(&env_proxy) {
-                builder = builder.proxy(p);
-            }
-        }
-        builder.build().unwrap_or_else(|_| reqwest::Client::new())
+fn get_translate_client() -> reqwest::Client {
+    let cfg = crate::config::current_config();
+    let proxy = cfg.proxy_url.trim();
+    build_client(HttpClientOptions {
+        timeout_secs: 6,
+        connect_timeout_secs: 3,
+        proxy_url: if proxy.is_empty() { None } else { Some(proxy) },
+        pool_max_idle_per_host: Some(16),
+        ..HttpClientOptions::default()
     })
+    .unwrap_or_default()
 }
 
 pub fn is_valid_cached_translation(trans: &str) -> bool {

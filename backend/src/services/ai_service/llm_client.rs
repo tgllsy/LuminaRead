@@ -1,26 +1,10 @@
-use std::sync::OnceLock;
 use serde_json::Value;
 
+use crate::infra::http::client_for_proxy;
 use crate::services::traits::ChatHistoryItemDto;
 
-static SHARED_AI_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-
 fn get_ai_client(proxy: &str) -> Option<reqwest::Client> {
-    if proxy.is_empty() {
-        return Some(SHARED_AI_CLIENT.get_or_init(|| {
-            reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(60))
-                .pool_idle_timeout(std::time::Duration::from_secs(90))
-                .tcp_nodelay(true)
-                .build()
-                .unwrap_or_default()
-        }).clone());
-    }
-    let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60));
-    if let Ok(p) = reqwest::Proxy::all(proxy) {
-        builder = builder.proxy(p);
-    }
-    builder.build().ok()
+    client_for_proxy(proxy, 60, 6)
 }
 
 pub async fn call_real_llm_copilot(

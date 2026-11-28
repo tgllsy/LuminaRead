@@ -75,62 +75,14 @@ pub async fn create_conversation(
 ) -> AppResult<impl IntoResponse> {
     let now = chrono::Local::now().to_rfc3339();
     let id = format!("conv_{}", chrono::Local::now().timestamp_millis());
-    let mode = p.mode.clone().unwrap_or_else(|| {
+    let mode = p.mode.unwrap_or_else(|| {
         if p.question.as_deref().unwrap_or("").trim().is_empty() {
             "explain".into()
         } else {
             "custom".into()
         }
     });
-    let ch_idx = p.chapter_index.unwrap_or(0).max(0) as usize;
-
-    let mut answer_title = p.answer_title.unwrap_or_default();
-    let mut answer_content = p.answer_content.unwrap_or_default();
-    let mut engine = p.engine;
-    let mut follow_ups_json = p.follow_ups.map(|v| v.to_string());
-
-    if answer_content.trim().is_empty() {
-        if let Ok(copilot_res) = state
-            .ai_service
-            .copilot(CopilotRequestDto {
-                mode: mode.clone(),
-                book_id: p.book_id.clone(),
-                book_title: p.book_title.clone(),
-                chapter_index: Some(ch_idx),
-                current_chapter_index: Some(ch_idx),
-                chapter_title: p.chapter_title.clone(),
-                paragraph_index: Some(p.paragraph_index.unwrap_or(0).max(0) as usize),
-                selected_text: p.selected_text.clone(),
-                question: p.question.clone(),
-                current_percentage: None,
-                skip_log: Some(true),
-                history: None,
-            })
-            .await
-        {
-            if answer_title.trim().is_empty() {
-                answer_title = copilot_res
-                    .get("title")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("AI 伴读深度解析")
-                    .to_string();
-            }
-            answer_content = copilot_res
-                .get("content")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if engine.is_none() {
-                engine = copilot_res
-                    .get("engine")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string());
-            }
-            if follow_ups_json.is_none() {
-                follow_ups_json = copilot_res.get("follow_ups").map(|v| v.to_string());
-            }
-        }
-    }
+    let ch_idx = p.chapter_index.unwrap_or(0).max(0);
 
     let conv = AiConversation {
         id,
@@ -138,16 +90,16 @@ pub async fn create_conversation(
         book_title: p.book_title.unwrap_or_default(),
         book_author: p.book_author,
         cover_color: p.cover_color,
-        chapter_index: ch_idx as i64,
+        chapter_index: ch_idx,
         chapter_title: p.chapter_title,
         paragraph_index: p.paragraph_index.unwrap_or(0),
         selected_text: p.selected_text,
         mode,
         question: p.question.unwrap_or_default(),
-        answer_title,
-        answer_content,
-        engine,
-        follow_ups_json,
+        answer_title: p.answer_title.unwrap_or_default(),
+        answer_content: p.answer_content.unwrap_or_default(),
+        engine: p.engine,
+        follow_ups_json: p.follow_ups.map(|v| v.to_string()),
         is_pinned: false,
         saved_highlight_id: p.saved_highlight_id,
         created_at: now.clone(),
@@ -155,7 +107,10 @@ pub async fn create_conversation(
     };
 
     let created = state.ai_service.create_conversation(conv).await?;
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "ok": true, "conversation": created.to_json() }))))
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "ok": true, "conversation": created.to_json() })),
+    ))
 }
 
 pub async fn update_conversation(
