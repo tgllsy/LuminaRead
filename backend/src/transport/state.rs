@@ -29,7 +29,7 @@ impl AppState {
         let library_service = Arc::new(LibraryServiceImpl::new(Arc::clone(&library_repo), config.clone()));
         let ai_service = Arc::new(AiServiceImpl::new(db.clone(), Arc::clone(&conv_repo), Arc::clone(&book_repo)));
         let tts_service = Arc::new(TtsServiceImpl::new(db.clone(), config.clone()));
-        let discovery_service = Arc::new(DiscoveryServiceImpl::new(db.clone(), Arc::clone(&search_repo), Arc::clone(&source_repo), Arc::clone(&book_repo), config.clone()));
+        let discovery_service = Arc::new(DiscoveryServiceImpl::new(Arc::clone(&search_repo), Arc::clone(&source_repo), Arc::clone(&book_repo), config.clone()));
 
         Self {
             book_service,

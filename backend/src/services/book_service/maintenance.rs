@@ -1,6 +1,5 @@
 use serde_json::Value;
 use std::path::Path;
-use std::sync::Arc;
 
 use crate::domain::entities::book::Book;
 use crate::domain::traits::{BookFilter, BookRepository};

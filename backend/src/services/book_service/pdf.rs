@@ -2,7 +2,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 use crate::domain::entities::book::Book;
-use crate::error::{AppResult, DomainError, InfraError};
+use crate::error::AppResult;
 
 fn normalize_pages_array(raw_pages: Vec<Value>) -> Vec<Value> {
     raw_pages

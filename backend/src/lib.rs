@@ -1,5 +1,3 @@
-#![allow(dead_code, unused_imports)]
-
 pub mod config;
 pub mod domain;
 pub mod error;

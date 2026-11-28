@@ -16,7 +16,6 @@ use crate::config::AppConfig;
 use crate::domain::entities::source::{BookSource, DownloadTask};
 use crate::domain::traits::{BookRepository, SearchRepository, SourceRepository};
 use crate::error::AppResult;
-use crate::infra::db::DbContext;
 use crate::services::traits::DiscoveryService;
 
 use downloader::execute_discover_download;
@@ -24,8 +23,6 @@ use network::{resolve_effective_proxy, test_source_connection};
 use searcher::execute_discover_search;
 
 pub struct DiscoveryServiceImpl {
-    #[allow(dead_code)]
-    db: DbContext,
     search_repo: Arc<dyn SearchRepository>,
     source_repo: Arc<dyn SourceRepository>,
     book_repo: Arc<dyn BookRepository>,
@@ -34,14 +31,12 @@ pub struct DiscoveryServiceImpl {
 
 impl DiscoveryServiceImpl {
     pub fn new(
-        db: DbContext,
         search_repo: Arc<dyn SearchRepository>,
         source_repo: Arc<dyn SourceRepository>,
         book_repo: Arc<dyn BookRepository>,
         config: AppConfig,
     ) -> Self {
         Self {
-            db,
             search_repo,
             source_repo,
             book_repo,
