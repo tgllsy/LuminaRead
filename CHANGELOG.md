@@ -4,6 +4,14 @@
 
 ---
 
+## [v2.0.5] - 2026-11-30
+
+### ⚡ 首屏渲染稳定性优化
+
+* **WebFont 异步非阻塞加载**：将 `frontend/index.html` 中外部中文字体样式表（LXGW WenKai / Noto Serif SC）改为 `media="print" onload="this.media='all'"` 异步加载并提供 `<noscript>` 回退，彻底避免外网或弱网环境下 CDN 超时阻塞首屏渲染导致长时间白屏。
+
+---
+
 ## [v2.0.4] - 2026-11-29
 
 ### 🏗️ 全局架构降熵、规范化归一与防回归门禁
