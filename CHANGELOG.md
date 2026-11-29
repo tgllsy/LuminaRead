@@ -4,6 +4,26 @@
 
 ---
 
+## [v2.0.4] - 2026-11-29
+
+### 🏗️ 全局架构降熵、规范化归一与防回归门禁
+
+#### 1. 后端严格四层边界与基础设施归一
+* **严格单向分层**：将 HTTP 文件流与 RFC 7233 Range 解析从 `infra/storage` 剥离至 `transport/file_response.rs`，彻底清除 `infra -> axum` 依赖倒置与 `book_handler` 中的重复 Range 实现；从 `AppState` 移除 `pub db` 并消除 `tts_handler` 内联 SQL。
+* **单一权威基础设施**：建立 `infra/http.rs` 统一管理 7 个模块的出站 `reqwest::Client` 与代理配置（支持运行时代理热更新）；将 `ADMIN_TOKEN` 等环境变量与脱敏配置输出收敛至 `config/`；抽离 `services/export_service.rs` 与统一 HTML 实体解码。
+* **零警告与巨石拆解**：彻底移除 crate 级 `#![allow(dead_code, unused_imports)]` 并实现零编译警告、零生产 `.unwrap()`/`.expect()`；将全部 6 个超 400 行核心模块（`schema`、`book_repo`、`search_repo`、`upload_service`、`epub`、`html_converter`）按高内聚职责拆分为深子模块。
+
+#### 2. 前端单一入口、零循环依赖与契约归一
+* **彻底清零冲突与循环**：消除全部 8 个 `features/*` 目录下的 `index.ts`/`index.tsx` 同名冲突；合并双 Store 目录至唯一 `frontend/src/stores/`；通过 `ttsStopBridge` 与 `shared/` 下沉，将 12 条文件级循环依赖、1 条三特性循环依赖及全部分层倒置全部清零。
+* **契约与存储统一**：统一 Markdown 导出与 LifeOS 同步至 `shared/api/exportApi.ts`，清除重复 API、重复下载实现、重名类型定义与历史垫片；清除 `ReaderMainStage` 全部 18 处 `any` 类型逃逸。
+* **历史冗余清理**：移除已废弃的 `ui_prototype.html`、`FRONTEND_OPTIMIZATION_PROMPT.md` 与 `FRONTEND_ARCHITECTURE.md`。
+
+#### 3. 可执行防回归体系与 CI 门禁
+* **自动化架构守卫**：新增 `scripts/arch_check.py --strict`（61 → 0 违规）及 `.github/workflows/ci.yml` 持续集成门禁。
+* **全栈测试补齐**：新增后端 Axum HTTP 契约集成测试（`backend/tests/api_contract.rs`）与前端零依赖 `node:test` 单元测试（`frontend/tests/core.test.ts`），可通过 `make check` 一键执行。
+
+---
+
 ## [v2.0.3] - 2026-10-21
 
 ### 🚀 平台生态扩展与单文件纯静态化
