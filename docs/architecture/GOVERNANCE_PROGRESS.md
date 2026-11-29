@@ -50,5 +50,5 @@
 ## 3. 待产品/团队确认事项 (Deferred / Needs Decision)
 
 1. **手写轻量 TOML 解析/序列化器 (`backend/src/config/parser.rs`, `serializer.rs`)**：当前保留以维持单文件二进制零额外 crate 依赖与极致体积；若未来配置嵌套加深，可评估引入 `toml` crate 替代手写模板。
-2. **根目录历史文档与原型资产 (`ui_prototype.html`, `FRONTEND_OPTIMIZATION_PROMPT.md`, `FRONTEND_ARCHITECTURE.md`)**：均无运行时或编译期引用，建议由产品/团队确认归档至 `docs/archive/` 或删除。
+2. **根目录历史文档与原型资产 (`ui_prototype.html`, `FRONTEND_OPTIMIZATION_PROMPT.md`, `FRONTEND_ARCHITECTURE.md`)**：已按用户确认彻底清理删除。
 3. **前端剩余 13 处 `any`（集中于 PDF.js / Web Worker / 第三方响应适配边缘）及大 chunk 拆分 (`index.js` 754kB 含 `pdfjs-dist`)**：后续可结合 Vite `manualChunks` 将 `pdfjs-dist` 单独拆包，进一步压缩首屏体积。
