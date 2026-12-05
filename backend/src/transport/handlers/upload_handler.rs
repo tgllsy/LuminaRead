@@ -29,6 +29,9 @@ pub async fn upload_book(
 ) -> AppResult<impl IntoResponse> {
     let filename = payload.filename.unwrap_or_else(|| "uploaded_book.txt".into());
     let raw_bytes = if let Some(b64) = payload.file_base64.or(payload.file_data) {
+        if b64.len() > 28 * 1024 * 1024 {
+            return Err(DomainError::ValidationError("单次直传文件过大（>20MB），请使用分片上传接口".into()).into());
+        }
         base64::engine::general_purpose::STANDARD
             .decode(&b64)
             .map_err(|e| DomainError::ValidationError(format!("Base64 解码失败: {}", e)))?

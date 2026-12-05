@@ -109,10 +109,10 @@ export function useTtsAudioCore(opts: AudioCoreOptions) {
       if (currentParas.length === 0) return
 
       const sessionId = ++playbackSessionRef.current
+      cancelFallback()
+      stopAllRegisteredDeckAudios(curOpts.getOrCreateAudioElement())
       if (!isAutoAdvance) {
-        stopAllRegisteredDeckAudios(curOpts.getOrCreateAudioElement())
         curOpts.abortActiveAudioElements()
-        cancelFallback()
       }
       let idx = Math.max(0, startIdx)
       while (idx < currentParas.length && isNonSpokenMarkerParagraph(currentParas[idx])) idx += 1

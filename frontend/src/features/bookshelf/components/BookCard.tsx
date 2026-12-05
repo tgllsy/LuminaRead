@@ -55,6 +55,7 @@ export const BookCard: React.FC<BookCardProps> = ({
 
   return (
     <div
+      data-book-flip-id={book.id}
       onClick={handleClick}
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}

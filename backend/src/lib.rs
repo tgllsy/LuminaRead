@@ -30,6 +30,12 @@ where
     tokio::spawn(crate::infra::storage::run_cache_auto_pruner(config.clone()));
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
+    if !addr.ip().is_loopback() && config.admin_token.trim().is_empty() {
+        tracing::warn!(
+            "SECURITY WARNING: listening on non-loopback {} without ADMIN_TOKEN! Set ADMIN_TOKEN in env to protect admin/config/discovery APIs.",
+            addr
+        );
+    }
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("LuminaRead Core Server listening on http://{}", addr);
 

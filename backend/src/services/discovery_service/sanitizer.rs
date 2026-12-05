@@ -1,4 +1,3 @@
-use std::net::IpAddr;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -273,62 +272,7 @@ pub fn url_encode(input: &str) -> String {
     out
 }
 
-pub fn is_safe_external_url(raw_url: &str) -> bool {
-    let u = raw_url.trim().to_ascii_lowercase();
-    if !u.starts_with("http://") && !u.starts_with("https://") {
-        return false;
-    }
-    let after_scheme = u.split("://").nth(1).unwrap_or("");
-    let authority = after_scheme.split('/').next().unwrap_or("");
-    // Handle userinfo: user:pass@host:port -> extract real host after last '@'
-    let host_port = authority.rsplit('@').next().unwrap_or(authority);
-    let host = if host_port.starts_with('[') {
-        if let Some(end_bracket) = host_port.find(']') {
-            &host_port[1..end_bracket]
-        } else {
-            return false;
-        }
-    } else {
-        host_port.split(':').next().unwrap_or("")
-    };
-
-    if host.is_empty()
-        || host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
-        || host.ends_with(".lan")
-    {
-        return false;
-    }
-
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        match ip {
-            IpAddr::V4(ipv4) => {
-                if ipv4.is_loopback()
-                    || ipv4.is_private()
-                    || ipv4.is_link_local()
-                    || ipv4.is_broadcast()
-                    || ipv4.is_unspecified()
-                    || ipv4.octets()[0] == 0
-                {
-                    return false;
-                }
-            }
-            IpAddr::V6(ipv6) => {
-                if ipv6.is_loopback()
-                    || ipv6.is_unspecified()
-                    || (ipv6.segments()[0] & 0xfe00) == 0xfc00
-                    || (ipv6.segments()[0] & 0xffc0) == 0xfe80
-                {
-                    return false;
-                }
-            }
-        }
-    }
-
-    true
-}
+pub use crate::infra::http::is_safe_external_url;
 
 #[cfg(test)]
 mod tests {
@@ -352,5 +296,9 @@ mod tests {
         assert!(!is_safe_external_url("http://169.254.169.254/latest/meta-data/"));
         assert!(!is_safe_external_url("http://server.local/"));
         assert!(!is_safe_external_url("http://nas.internal/"));
+        assert!(!is_safe_external_url("http://[::ffff:127.0.0.1]:8080/"));
+        assert!(!is_safe_external_url("http://2130706433/"));
+        assert!(!is_safe_external_url("http://0x7f000001/"));
+        assert!(!is_safe_external_url("http://127.1/"));
     }
 }

@@ -1,12 +1,12 @@
 use axum::{
     extract::DefaultBodyLimit,
-    http::header,
+    http::{header, HeaderName, Method},
     routing::{delete, get, post, put},
     Router,
 };
 use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::compression::CompressionLayer;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use crate::transport::handlers::*;
 use crate::transport::state::AppState;
@@ -83,9 +83,37 @@ pub fn build_router(state: AppState) -> Router {
     }
 
     let cors = CorsLayer::new()
-        .allow_origin(tower_http::cors::Any)
-        .allow_methods(tower_http::cors::Any)
-        .allow_headers(tower_http::cors::Any)
+        .allow_origin(AllowOrigin::predicate(|origin, _| {
+            let Ok(s) = origin.to_str() else { return false };
+            let lower = s.to_ascii_lowercase();
+            let is_local_or_lan = lower.starts_with("http://127.0.0.1")
+                || lower.starts_with("https://127.0.0.1")
+                || lower.starts_with("http://localhost")
+                || lower.starts_with("https://localhost")
+                || lower.starts_with("http://[::1]")
+                || lower.starts_with("https://[::1]")
+                || lower.starts_with("http://192.168.")
+                || lower.starts_with("https://192.168.")
+                || lower.starts_with("http://10.")
+                || lower.starts_with("https://10.");
+            if is_local_or_lan {
+                return true;
+            }
+            let base = crate::config::current_config().api_base_url;
+            !base.is_empty() && lower == base.trim_end_matches('/').to_ascii_lowercase()
+        }))
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::ACCEPT,
+            header::RANGE,
+            HeaderName::from_static("x-admin-token"),
+            HeaderName::from_static("x-book-id"),
+            HeaderName::from_static("x-chunk-index"),
+            HeaderName::from_static("x-total-chunks"),
+            HeaderName::from_static("x-chunk-offset"),
+        ])
         .expose_headers([
             header::ACCEPT_RANGES,
             header::CONTENT_RANGE,

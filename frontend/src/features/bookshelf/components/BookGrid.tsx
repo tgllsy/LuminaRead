@@ -1,6 +1,7 @@
-import React from 'react'
+import React, { useLayoutEffect, useRef } from 'react'
 import { AlertTriangle, Trash2, X, UploadCloud } from 'lucide-react'
 import type { BookSummary, JumpTarget, BookshelfViewMode, UploadAlertItem } from '../types'
+import { animateFlip } from '../../../shared/helpers/motionHelpers'
 import { BookCard } from './BookCard'
 import { BookListItem } from './BookListItem'
 import { BookshelfEmpty } from './BookshelfEmpty'
@@ -32,6 +33,32 @@ export const BookGrid: React.FC<BookGridProps> = ({
   onTriggerUpload,
   onOpenDiscovery,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map())
+  const bookIdsKey = books.map((b) => b.id).join(',')
+
+  useLayoutEffect(() => {
+    const root = containerRef.current
+    if (!root) return
+    const nodes = root.querySelectorAll<HTMLElement>('[data-book-flip-id]')
+    const prev = prevRectsRef.current
+    const next = new Map<string, DOMRect>()
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 1000
+
+    nodes.forEach((node) => {
+      const id = node.dataset.bookFlipId
+      if (!id) return
+      const rect = node.getBoundingClientRect()
+      next.set(id, rect)
+      const oldRect = prev.get(id)
+      // Only FLIP items intersecting viewport to keep 60fps on large libraries
+      if (oldRect && rect.bottom >= -80 && rect.top <= vh + 80) {
+        animateFlip(node, oldRect, { easing: 'ease-in-out' })
+      }
+    })
+    prevRectsRef.current = next
+  }, [viewMode, bookIdsKey])
+
   if (books.length === 0 && uploadAlerts.length === 0) {
     return <BookshelfEmpty onTriggerUpload={onTriggerUpload} onOpenDiscovery={onOpenDiscovery} />
   }
@@ -39,7 +66,7 @@ export const BookGrid: React.FC<BookGridProps> = ({
   const hasFailedBooks = books.some((b) => b.status === 'error' || (b.status as string) === 'failed')
 
   return (
-    <div className="space-y-4">
+    <div ref={containerRef} className="space-y-4">
       <UploadAlertsBanner
         uploadAlerts={uploadAlerts}
         hasFailedBooks={hasFailedBooks}

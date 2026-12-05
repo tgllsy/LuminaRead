@@ -17,9 +17,6 @@ fn detect_image_ext(path: &str, bytes: &[u8]) -> &'static str {
     if bytes.starts_with(b"GIF8") {
         return "gif";
     }
-    if bytes.starts_with(b"<?xml") || bytes.starts_with(b"<svg") {
-        return "svg";
-    }
     let lower = path.to_lowercase();
     if lower.ends_with(".png") {
         "png"
@@ -27,8 +24,6 @@ fn detect_image_ext(path: &str, bytes: &[u8]) -> &'static str {
         "webp"
     } else if lower.ends_with(".gif") {
         "gif"
-    } else if lower.ends_with(".svg") {
-        "svg"
     } else {
         "jpg"
     }
@@ -41,7 +36,6 @@ fn is_image_entry(name: &str) -> bool {
         || lower.ends_with(".png")
         || lower.ends_with(".webp")
         || lower.ends_with(".gif")
-        || lower.ends_with(".svg")
         || lower.ends_with(".bmp")
 }
 
@@ -53,6 +47,7 @@ pub(super) fn extract_zip_images(
     let mut image_map = HashMap::new();
     let mut all_zip_names = HashSet::new();
     let mut lower_to_actual = HashMap::new();
+    let mut total_extracted: u64 = 0;
 
     for i in 0..zip.len() {
         if let Ok(mut entry) = zip.by_index(i) {
@@ -60,13 +55,17 @@ pub(super) fn extract_zip_images(
             all_zip_names.insert(name.clone());
             lower_to_actual.insert(name.to_lowercase(), name.clone());
 
-            if is_image_entry(&name) {
+            let remaining = crate::infra::parser::security::MAX_DECOMPRESSED_BYTES
+                .saturating_sub(total_extracted);
+            if is_image_entry(&name) && remaining > 16 {
                 let mut buf = Vec::new();
-                if Read::take(&mut entry, 35 * 1024 * 1024)
+                let limit = remaining.min(35 * 1024 * 1024);
+                if Read::take(&mut entry, limit)
                     .read_to_end(&mut buf)
                     .is_ok()
                     && buf.len() > 16
                 {
+                    total_extracted = total_extracted.saturating_add(buf.len() as u64);
                     let ext = detect_image_ext(&name, &buf);
                     let mut hasher = Sha256::new();
                     hasher.update(&buf);

@@ -119,7 +119,10 @@ export function prefetchChapter(bookId: string, chapterIndex: number): void {
   const ch = mem.chapters?.[chapterIndex]
   if (ch && !ch._partial && ch.content) return
 
-  apiClient
+  const reqKey = `${bookId}:${chapterIndex}`
+  if (inFlightPrefetch.has(reqKey)) return
+
+  const p = apiClient
     .get<{ chapter?: import('../shared/types').BookChapter }>(
       `/api/books/${encodeURIComponent(bookId)}/chapters/${chapterIndex}?bilingual=0`
     )
@@ -136,6 +139,11 @@ export function prefetchChapter(bookId: string, chapterIndex: number): void {
       }
     })
     .catch(() => {})
+    .finally(() => {
+      inFlightPrefetch.delete(reqKey)
+    })
+
+  inFlightPrefetch.set(reqKey, p)
 }
 
 export function prefetchUpcomingChapters(bookId: string, startChapterIndex: number, count = 3): void {
@@ -233,7 +241,8 @@ export async function getBookWithCache(
     }
     setBookInMemoryCache(bookId, data, !data.is_lite)
 
-    if (data.is_lite && (data.chapters?.length ?? 0) <= 300) {
+    // Keep lite books on sliding-window chapter fetches instead of pulling entire book JSON into RAM
+    if (data.is_lite && (data.chapters?.length ?? 0) <= 20) {
       scheduleIdlePrefetch(bookId, onFullHydrated)
     }
 

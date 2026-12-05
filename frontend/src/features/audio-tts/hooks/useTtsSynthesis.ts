@@ -7,6 +7,8 @@ export function useTtsSynthesis() {
   const [lastCacheStatus, setLastCacheStatus] = useState<'HIT' | 'MISS' | 'LOCAL' | null>(null)
   const blobCacheRef = useRef<Map<string, CachedAudioBlob>>(new Map())
   const inflightFetchRef = useRef<Map<string, Promise<CachedAudioBlob>>>(new Map())
+  const isUnmountedRef = useRef(false)
+  const generationRef = useRef(0)
 
   const fetchParagraphNeuralAudio = useCallback(
     async (text: string, voice: string, dialogueVoice?: string): Promise<CachedAudioBlob> => {
@@ -40,9 +42,13 @@ export function useTtsSynthesis() {
         blobCacheRef.current.set(k, e)
       }
 
+      const reqGen = generationRef.current
       const promise = (async () => {
         const storedBlob = await getCachedAudioBlob(cacheKey)
         if (storedBlob) {
+          if (isUnmountedRef.current || reqGen !== generationRef.current) {
+            throw new DOMException('Aborted', 'AbortError')
+          }
           const blobUrl = URL.createObjectURL(storedBlob)
           const entry: CachedAudioBlob = {
             blobUrl,
@@ -59,6 +65,9 @@ export function useTtsSynthesis() {
 
         const resp = await synthesizeSpeech(normalized, voice, 1.0, dialogueVoice)
         putCachedAudioBlob(cacheKey, resp.blob).catch(() => {})
+        if (isUnmountedRef.current || reqGen !== generationRef.current) {
+          throw new DOMException('Aborted', 'AbortError')
+        }
         const blobUrl = URL.createObjectURL(resp.blob)
         const entry: CachedAudioBlob = {
           blobUrl,
@@ -95,15 +104,20 @@ export function useTtsSynthesis() {
   }, [])
 
   useEffect(() => {
+    isUnmountedRef.current = false
     return () => {
+      isUnmountedRef.current = true
+      generationRef.current += 1
       for (const item of blobCacheRef.current.values()) {
         try { URL.revokeObjectURL(item.blobUrl) } catch { /* ignore */ }
       }
       blobCacheRef.current.clear()
+      inflightFetchRef.current.clear()
     }
   }, [])
 
   const abortInflightRequests = useCallback(() => {
+    generationRef.current += 1
     inflightFetchRef.current.clear()
   }, [])
 

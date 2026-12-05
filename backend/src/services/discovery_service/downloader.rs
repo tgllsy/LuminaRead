@@ -241,7 +241,11 @@ pub async fn execute_discover_download(
     let publisher = task_dto.get("publisher").and_then(|v| v.as_str()).unwrap_or("全球数字图书馆");
     let publish_year = task_dto.get("year").and_then(|v| v.as_str()).unwrap_or("2024");
     let isbn = task_dto.get("isbn").and_then(|v| v.as_str()).unwrap_or("");
-    let cover_url = task_dto.get("cover_url").and_then(|v| v.as_str()).unwrap_or("");
+    let cover_url = task_dto
+        .get("cover_url")
+        .and_then(|v| v.as_str())
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .unwrap_or("");
     let cover_color = task_dto.get("cover_color").and_then(|v| v.as_str()).unwrap_or("#1e40af");
     let source_id = task_dto.get("source_id").and_then(|v| v.as_str()).unwrap_or("zlib-official");
     let source_type = task_dto.get("source_type").and_then(|v| v.as_str()).unwrap_or("zlibrary");

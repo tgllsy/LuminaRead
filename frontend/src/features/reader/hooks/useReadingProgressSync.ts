@@ -91,6 +91,7 @@ export function useReadingProgressSync({
   isHiddenRef.current = isHidden
 
   const lastReportedRef = useRef<{ ch: number; para: number; spread?: number }>({ ch: -1, para: -1 })
+  const reportSeqRef = useRef(0)
   const lastValidVisibleRef = useRef<{ bookId: string; ch: number; para: number }>({
     bookId: activeBookId,
     ch: chapterIndex,
@@ -124,6 +125,7 @@ export function useReadingProgressSync({
       })
       updateBookProgressInMemoryCache(activeBookId, optimisticProgress)
 
+      const seq = ++reportSeqRef.current
       try {
         const res = await readerApi.updateReadingProgress(activeBookId, {
           chapter_index: chIdx,
@@ -131,7 +133,7 @@ export function useReadingProgressSync({
           percentage,
           reading_seconds_delta: delta,
         })
-        if (res?.progress) {
+        if (res?.progress && seq === reportSeqRef.current) {
           useBooksStore.getState().updateBookOptimistically(activeBookId, {
             progress: res.progress,
             last_read_at: res.progress.updated_at || nowIso,

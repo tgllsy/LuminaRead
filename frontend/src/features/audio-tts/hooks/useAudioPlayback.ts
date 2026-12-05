@@ -67,6 +67,8 @@ export function useAudioPlayback(ttsRate: number) {
   useEffect(() => {
     return () => {
       abortActiveAudioElements()
+      deckManagerRef.current?.destroy()
+      deckManagerRef.current = null
     }
   }, [abortActiveAudioElements])
 

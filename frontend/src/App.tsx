@@ -7,6 +7,7 @@ import { MobileBottomNav } from './app/components/MobileBottomNav'
 import { GlobalListeningCapsule } from './app/components/GlobalListeningCapsule'
 import { AppPageRouter } from './app/components/AppPageRouter'
 import { useAppActions } from './app/hooks/useAppActions'
+import { runViewTransition } from './shared/helpers/motionHelpers'
 
 export type { AppNavPage }
 
@@ -54,9 +55,30 @@ export const App: React.FC = () => {
     [nav.setChapterIndex]
   )
   const handleBackToShelf = useCallback(() => {
-    nav.closeReader(true)
+    runViewTransition(() => nav.closeReader(true))
     fetchBooks(true)
   }, [nav.closeReader, fetchBooks])
+
+  const handleOpenBookTransition = useCallback(
+    (target: Parameters<typeof nav.openBook>[0]) => {
+      runViewTransition(() => nav.openBook(target))
+    },
+    [nav.openBook]
+  )
+
+  const handleSelectNavTransition = useCallback(
+    (page: AppNavPage) => {
+      runViewTransition(() => handleSelectNavPage(page))
+    },
+    [handleSelectNavPage]
+  )
+
+  const handleOpenSearchTransition = useCallback(
+    (q?: string) => {
+      runViewTransition(() => handleOpenGlobalSearch(q))
+    },
+    [handleOpenGlobalSearch]
+  )
   const handleOpenDiscoveryFromReader = useCallback(() => {
     nav.closeReader(true)
     nav.setActivePage('discovery')
@@ -114,14 +136,14 @@ export const App: React.FC = () => {
       <div className={nav.isReaderOpen ? 'hidden' : 'min-h-dvh bg-[#f7f8fa] flex flex-col'}>
         <DesktopHeader
           activePage={nav.activePage as NavPage}
-          onSelectPage={handleSelectNavPage}
-          onOpenSearch={() => handleOpenGlobalSearch('')}
+          onSelectPage={handleSelectNavTransition}
+          onOpenSearch={() => handleOpenSearchTransition('')}
           onTriggerUpload={triggerGlobalFileUpload}
         />
         <MobileAppBar
           activePage={nav.activePage as NavPage}
-          onSelectPage={handleSelectNavPage}
-          onOpenSearch={() => handleOpenGlobalSearch('')}
+          onSelectPage={handleSelectNavTransition}
+          onOpenSearch={() => handleOpenSearchTransition('')}
           onTriggerUpload={triggerGlobalFileUpload}
         />
         <main
@@ -137,9 +159,9 @@ export const App: React.FC = () => {
               books={books}
               openTabBookIds={nav.openTabBookIds}
               globalSearchInitQuery={globalSearchInitQuery}
-              onOpenBook={nav.openBook}
-              onSelectPage={handleSelectNavPage}
-              onOpenGlobalSearch={handleOpenGlobalSearch}
+              onOpenBook={handleOpenBookTransition}
+              onSelectPage={handleSelectNavTransition}
+              onOpenGlobalSearch={handleOpenSearchTransition}
               onBooksChanged={handleBooksChanged}
               onBookDownloaded={handleBookDownloaded}
               onCloseBookTab={nav.closeBookTab}
@@ -148,8 +170,8 @@ export const App: React.FC = () => {
         </main>
         <MobileBottomNav
           activePage={nav.activePage as NavPage}
-          onSelectPage={handleSelectNavPage}
-          onOpenSearch={() => handleOpenGlobalSearch('')}
+          onSelectPage={handleSelectNavTransition}
+          onOpenSearch={() => handleOpenSearchTransition('')}
           onTriggerUpload={triggerGlobalFileUpload}
         />
         {!tts.listeningCapsuleDismissed && tts.audioStatus.active && (

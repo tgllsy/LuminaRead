@@ -177,9 +177,11 @@ pub async fn get_tts_providers(State(_state): State<AppState>) -> Json<Value> {
 }
 
 pub async fn update_tts_providers(
+    headers: HeaderMap,
     State(state): State<AppState>,
     Json(p): Json<Value>,
 ) -> AppResult<Json<Value>> {
+    crate::transport::handlers::stats_handler::verify_admin_auth(&headers)?;
     state.tts_service.update_config(p)?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }

@@ -19,6 +19,9 @@ pub trait BookRepository: Send + Sync {
     async fn update_import_status(&self, id: &str, progress: i64, step: &str, status: &str, error: &str) -> AppResult<()>;
     async fn delete(&self, id: &str) -> AppResult<()>;
     async fn get_raw_chapters(&self, id: &str) -> AppResult<Option<String>>;
+    async fn get_chapter_toc(&self, id: &str) -> AppResult<Vec<Value>>;
+    async fn get_chapter_by_index(&self, id: &str, index: usize) -> AppResult<Option<Value>>;
+    async fn get_chapters_window(&self, id: &str, start: usize, end: usize) -> AppResult<Vec<(usize, Value)>>;
     async fn get_character_graph(&self, id: &str) -> AppResult<Option<String>>;
     async fn batch_index_paragraphs(
         &self,

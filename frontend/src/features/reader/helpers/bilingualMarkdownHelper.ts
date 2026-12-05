@@ -61,7 +61,16 @@ export function renderBilingualToHtml(rawText: string): string {
       breaks: true,
     })
     const htmlStr = typeof parsed === 'string' ? parsed : ''
-    return htmlStr.replace(/\b(href|src)\s*=\s*["']\s*(javascript|data|vbscript):[^"']*["']/gi, '$1="#"')
+    return htmlStr.replace(/\b(href|src)\s*=\s*(["'])([^"']*)\2/gi, (_m, attr: string, quote: string, val: string) => {
+      const clean = val.replace(/[\u0000-\u001f\u007f\s]+/g, '').toLowerCase()
+      const allowed =
+        clean.startsWith('http://') ||
+        clean.startsWith('https://') ||
+        clean.startsWith('mailto:') ||
+        clean.startsWith('#') ||
+        clean.startsWith('/')
+      return `${attr}=${quote}${allowed ? val : '#'}${quote}`
+    })
   } catch {
     // 降级保底：若 marked 解析异常则返回安全转义文本
     return escapeHtml(rawText)

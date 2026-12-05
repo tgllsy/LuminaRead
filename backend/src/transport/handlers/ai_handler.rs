@@ -10,7 +10,10 @@ use crate::domain::entities::conversation::AiConversation;
 use crate::error::AppResult;
 use crate::transport::state::AppState;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use crate::services::traits::CopilotRequestDto;
+
+static CONV_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Deserialize)]
 pub struct ConvQuery {
@@ -54,8 +57,29 @@ pub struct NotesHubQuery {
 
 pub async fn ai_copilot(
     State(state): State<AppState>,
-    Json(payload): Json<CopilotRequestDto>,
+    Json(mut payload): Json<CopilotRequestDto>,
 ) -> AppResult<Json<Value>> {
+    if let Some(ref mut q) = payload.question {
+        if q.chars().count() > 4000 {
+            *q = q.chars().take(4000).collect();
+        }
+    }
+    if let Some(ref mut sel) = payload.selected_text {
+        if sel.chars().count() > 8000 {
+            *sel = sel.chars().take(8000).collect();
+        }
+    }
+    if let Some(ref mut hist) = payload.history {
+        if hist.len() > 20 {
+            let drain_count = hist.len() - 20;
+            hist.drain(0..drain_count);
+        }
+        for item in hist.iter_mut() {
+            if item.content.chars().count() > 4000 {
+                item.content = item.content.chars().take(4000).collect();
+            }
+        }
+    }
     let res = state.ai_service.copilot(payload).await?;
     Ok(Json(res))
 }
@@ -74,7 +98,8 @@ pub async fn create_conversation(
     Json(p): Json<CreateConvPayload>,
 ) -> AppResult<impl IntoResponse> {
     let now = chrono::Local::now().to_rfc3339();
-    let id = format!("conv_{}", chrono::Local::now().timestamp_millis());
+    let seq = CONV_SEQ.fetch_add(1, Ordering::Relaxed) % 10000;
+    let id = format!("conv_{}_{:04}", chrono::Local::now().timestamp_millis(), seq);
     let mode = p.mode.unwrap_or_else(|| {
         if p.question.as_deref().unwrap_or("").trim().is_empty() {
             "explain".into()

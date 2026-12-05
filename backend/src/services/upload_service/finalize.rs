@@ -1,6 +1,20 @@
 use serde_json::Value;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+
+static IN_FLIGHT_FINALIZE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+struct FinalizeGuard(String);
+impl Drop for FinalizeGuard {
+    fn drop(&mut self) {
+        if let Some(m) = IN_FLIGHT_FINALIZE.get() {
+            if let Ok(mut set) = m.lock() {
+                set.remove(&self.0);
+            }
+        }
+    }
+}
 
 use crate::config::AppConfig;
 use crate::domain::entities::book::{Book, BookStatus};
@@ -86,6 +100,15 @@ pub(super) async fn complete_upload(
         .find_by_id(book_id)
         .await?
         .ok_or_else(|| DomainError::BookNotFound(book_id.to_string()))?;
+    {
+        let set = IN_FLIGHT_FINALIZE.get_or_init(|| Mutex::new(HashSet::new()));
+        if let Ok(mut guard) = set.lock() {
+            if !guard.insert(book_id.to_string()) {
+                return Ok(serde_json::json!({ "ok": true, "book": book }));
+            }
+        }
+    }
+    let finalize_guard = FinalizeGuard(book_id.to_string());
     let path = PathBuf::from(&book.file_path);
 
     book.import_progress = 85;
@@ -101,6 +124,7 @@ pub(super) async fn complete_upload(
     let (tx, rx) = tokio::sync::oneshot::channel::<AppResult<Book>>();
 
     tokio::spawn(async move {
+        let _guard = finalize_guard;
         let path_clone = path.clone();
         let covers_dir = config_clone.covers_dir.clone();
         let original_title = book_clone.title.clone();

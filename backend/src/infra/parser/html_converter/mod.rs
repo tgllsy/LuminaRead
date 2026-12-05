@@ -167,7 +167,13 @@ fn emit_tag_markdown<F>(
     F: Fn(&HtmlTagInfo) -> Option<String>,
 {
     match base_tag {
-        "p" | "div" | "section" | "article" | "table" => ensure_newline(out, 2),
+        "p" | "div" | "section" | "article" => {
+            ensure_newline(out, 2);
+            if !is_closing && *inside_blockquote > 0 {
+                out.push_str("> ");
+            }
+        }
+        "table" => ensure_newline(out, 2),
         "br" => ensure_newline(out, 1),
         "hr" | "mbp:pagebreak" | "pagebreak" => {
             ensure_newline(out, 2);

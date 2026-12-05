@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { hasAnyPlayingDeckAudio, stopAllRegisteredDeckAudios } from '../helpers/gaplessAudioDeck'
 
 export function useAudioKeepAlive(
   ttsPlaying: boolean,
@@ -59,9 +60,15 @@ export function useAudioKeepAlive(
       }
     }
 
+    let lastWakeResumeAt = 0
     const handleVisibility = () => {
       if (isCancelled || !shouldKeepAlive) return
-      if ('wakeLock' in navigator && !wakeLockRef.current && document.visibilityState === 'visible') {
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastWakeResumeAt < 400) return
+      lastWakeResumeAt = now
+
+      if ('wakeLock' in navigator && !wakeLockRef.current) {
         navigator.wakeLock.request('screen').then((lock) => {
           if (isCancelled) {
             lock.release?.().catch(() => {})
@@ -70,22 +77,27 @@ export function useAudioKeepAlive(
           wakeLockRef.current = lock
         }).catch(() => {})
       }
-      if (
-        document.visibilityState === 'visible' &&
-        audioElRef.current?.src &&
-        audioElRef.current.src !== window.location.href &&
-        audioElRef.current.paused &&
-        !audioElRef.current.ended &&
-        audioElRef.current.readyState >= 2 &&
-        audioElRef.current.currentTime > 0
-      ) {
-        audioElRef.current.play().catch(() => {})
-      }
       if (keepAliveCtxRef.current?.state === 'suspended') {
         keepAliveCtxRef.current.resume().catch(() => {})
       }
       if (audioCtxRef.current?.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => {})
+      }
+      // Guard against mobile screen-wake double playback: never resume if any deck or WebSpeech is already playing
+      const speechBusy = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking
+      const activeAudio = audioElRef.current
+      if (
+        !speechBusy &&
+        !hasAnyPlayingDeckAudio() &&
+        activeAudio?.src &&
+        activeAudio.src !== window.location.href &&
+        activeAudio.paused &&
+        !activeAudio.ended &&
+        activeAudio.readyState >= 2 &&
+        activeAudio.currentTime > 0
+      ) {
+        stopAllRegisteredDeckAudios(activeAudio)
+        activeAudio.play().catch(() => {})
       }
     }
 

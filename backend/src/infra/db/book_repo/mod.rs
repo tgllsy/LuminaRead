@@ -1,3 +1,4 @@
+mod chapters;
 mod index;
 mod stats;
 
@@ -161,7 +162,8 @@ impl BookRepository for SqliteBookRepository {
         self.db
             .interact(move |conn| {
                 let tags_str = serde_json::to_string(&b.tags).unwrap_or_else(|_| "[]".into());
-                conn.execute(
+                let tx = conn.transaction()?;
+                tx.execute(
                     "INSERT INTO books (
                         id, title, author, cover_url, cover_color, isbn, publisher, publish_year,
                         source_type, format, file_path, file_size, word_count, category, library_id, tags,
@@ -203,6 +205,8 @@ impl BookRepository for SqliteBookRepository {
                         &chapters, b.chapters_count as i64, &b.created_at,
                     ],
                 )?;
+                chapters::sync_book_chapters_tx(&tx, &b.id, &chapters)?;
+                tx.commit()?;
                 Ok(())
             })
             .await
@@ -306,11 +310,13 @@ impl BookRepository for SqliteBookRepository {
                 tx.execute("DELETE FROM reading_progress WHERE book_id = ?", params![&id_owned])?;
                 tx.execute("DELETE FROM highlights WHERE book_id = ?", params![&id_owned])?;
                 tx.execute("DELETE FROM bookmarks WHERE book_id = ?", params![&id_owned])?;
+                tx.execute("DELETE FROM book_chapters WHERE book_id = ?", params![&id_owned])?;
                 tx.execute("DELETE FROM book_paragraphs WHERE book_id = ?", params![&id_owned])?;
                 tx.execute("DELETE FROM book_fts WHERE book_id = ?", params![&id_owned])?;
                 let _ = tx.execute("DELETE FROM reading_sessions WHERE book_id = ?", params![&id_owned]);
                 let _ = tx.execute("DELETE FROM download_tasks WHERE book_id = ?", params![&id_owned]);
                 let _ = tx.execute("DELETE FROM ai_conversations WHERE book_id = ?", params![&id_owned]);
+                let _ = tx.execute("DELETE FROM ai_copilot_cache WHERE book_id = ?", params![&id_owned]);
                 tx.commit()?;
                 Ok(())
             })
@@ -329,6 +335,21 @@ impl BookRepository for SqliteBookRepository {
                 Ok(res.ok())
             })
             .await
+    }
+
+    async fn get_chapter_toc(&self, id: &str) -> AppResult<Vec<serde_json::Value>> {
+        let bid = id.to_string();
+        self.db.interact(move |conn| chapters::query_chapter_toc(conn, &bid)).await
+    }
+
+    async fn get_chapter_by_index(&self, id: &str, index: usize) -> AppResult<Option<serde_json::Value>> {
+        let bid = id.to_string();
+        self.db.interact(move |conn| chapters::query_chapter_by_index(conn, &bid, index)).await
+    }
+
+    async fn get_chapters_window(&self, id: &str, start: usize, end: usize) -> AppResult<Vec<(usize, serde_json::Value)>> {
+        let bid = id.to_string();
+        self.db.interact(move |conn| chapters::query_chapters_window(conn, &bid, start, end)).await
     }
 
     async fn get_character_graph(&self, id: &str) -> AppResult<Option<String>> {
@@ -374,3 +395,4 @@ impl BookRepository for SqliteBookRepository {
         stats::record_session(&self.db, book_id, duration_seconds).await
     }
 }
+

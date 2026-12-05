@@ -18,11 +18,21 @@ fn collect_files_recursive(dir: &Path, now: SystemTime, entries: &mut Vec<FileEn
     };
     for entry in read_dir.flatten() {
         let path = entry.path();
-        if let Ok(meta) = entry.metadata() {
+        if let Ok(meta) = fs::symlink_metadata(&path) {
+            if meta.file_type().is_symlink() {
+                continue;
+            }
             if meta.is_dir() {
                 collect_files_recursive(&path, now, entries, total_size);
-                // Try removing empty subdirectories left after pruning
-                let _ = fs::remove_dir(&path);
+                let is_old_empty = meta
+                    .modified()
+                    .ok()
+                    .and_then(|m| now.duration_since(m).ok())
+                    .map(|age| age > Duration::from_secs(300))
+                    .unwrap_or(false);
+                if is_old_empty {
+                    let _ = fs::remove_dir(&path);
+                }
             } else if meta.is_file() {
                 let size = meta.len();
                 let modified = meta.modified().unwrap_or(now);

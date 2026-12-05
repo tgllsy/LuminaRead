@@ -210,6 +210,9 @@ impl UploadService {
             .find_by_id(book_id)
             .await?
             .ok_or_else(|| DomainError::BookNotFound(book_id.to_string()))?;
+        if book.status != BookStatus::Importing {
+            return Err(DomainError::ValidationError("仅允许向正在导入的书籍追加分片".into()).into());
+        }
         let path = PathBuf::from(&book.file_path);
 
         let mut file = tokio::fs::OpenOptions::new()
@@ -245,6 +248,9 @@ impl UploadService {
             current_len
         };
 
+        if offset.saturating_add(chunk_len) > self.config.max_upload_size as u64 {
+            return Err(DomainError::ValidationError("上传文件累计体积超过最大限制".into()).into());
+        }
         file.seek(std::io::SeekFrom::Start(offset)).await.map_err(InfraError::Io)?;
         file.write_all(&chunk).await.map_err(InfraError::Io)?;
 

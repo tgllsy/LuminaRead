@@ -24,7 +24,13 @@ pub fn verify_admin_auth(headers: &HeaderMap) -> AppResult<()> {
                     .and_then(|h| h.to_str().ok())
                     .and_then(|h| h.strip_prefix("Bearer "))
             });
-        if provided != Some(expected) {
+        let matched = provided
+            .map(|p| {
+                let (a, b) = (p.as_bytes(), expected.as_bytes());
+                a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+            })
+            .unwrap_or(false);
+        if !matched {
             return Err(DomainError::Unauthorized(
                 "缺少有效的管理员授权令牌 (ADMIN_TOKEN)".to_string(),
             )
@@ -96,14 +102,15 @@ pub async fn export_markdown(
     Ok(Json(payload).into_response())
 }
 
-pub async fn export_lifeos(State(state): State<AppState>) -> Json<Value> {
-    Json(
+pub async fn export_lifeos(headers: HeaderMap, State(state): State<AppState>) -> AppResult<Json<Value>> {
+    verify_admin_auth(&headers)?;
+    Ok(Json(
         export_service::export_lifeos(
             state.reader_service.as_ref(),
             state.ai_service.as_ref(),
         )
         .await,
-    )
+    ))
 }
 
 pub async fn get_system_config() -> Json<Value> {

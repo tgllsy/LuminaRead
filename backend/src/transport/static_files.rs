@@ -5,7 +5,6 @@ use axum::{
     Json,
 };
 use flate2::read::GzDecoder;
-use std::fs;
 use std::io::Read;
 use crate::config::current_config;
 use crate::infra::storage::sanitize_path;
@@ -70,9 +69,14 @@ fn render_index_html_with_runtime_config(raw_html: &[u8]) -> Vec<u8> {
         "apiPrefix": cfg.api_prefix,
         "apiBaseUrl": cfg.api_base_url,
     });
+    let safe_json = runtime_json
+        .to_string()
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026");
     let script_tag = format!(
         "<script>window.__LUMINAREAD_CONFIG__ = {};</script></head>",
-        runtime_json
+        safe_json
     );
     if html_str.contains("</head>") {
         html_str.replacen("</head>", &script_tag, 1).into_bytes()
@@ -101,7 +105,7 @@ pub async fn handle_service_worker(
             state.config.root_dir.join("frontend").join("public").join("sw.js")
         };
         if sw_path.exists() {
-            if let Ok(bytes) = fs::read(&sw_path) {
+            if let Ok(bytes) = tokio::fs::read(&sw_path).await {
                 return (
                     StatusCode::OK,
                     [
@@ -150,7 +154,17 @@ pub async fn handle_static_and_spa(
 
         if let Some(safe_path) = sanitize_path(&cfg.data_dir, relative) {
             if safe_path.exists() && safe_path.is_file() {
-                return serve_file_streaming(&safe_path, &headers).await;
+                let mut resp = serve_file_streaming(&safe_path, &headers).await;
+                let h = resp.headers_mut();
+                h.insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    axum::http::HeaderValue::from_static("default-src 'none'; sandbox"),
+                );
+                h.insert(
+                    header::X_CONTENT_TYPE_OPTIONS,
+                    axum::http::HeaderValue::from_static("nosniff"),
+                );
+                return resp;
             }
         }
         return StatusCode::NOT_FOUND.into_response();
@@ -192,7 +206,7 @@ pub async fn handle_static_and_spa(
     if cfg.prefer_external_dist {
         let index_path = cfg.dist_dir.join("index.html");
         if index_path.exists() {
-            if let Ok(bytes) = fs::read(&index_path) {
+            if let Ok(bytes) = tokio::fs::read(&index_path).await {
                 return (
                     StatusCode::OK,
                     [
@@ -221,7 +235,7 @@ pub async fn handle_static_and_spa(
 
     let index_path = state.config.dist_dir.join("index.html");
     if index_path.exists() {
-        if let Ok(bytes) = fs::read(&index_path) {
+        if let Ok(bytes) = tokio::fs::read(&index_path).await {
             return (
                 StatusCode::OK,
                 [

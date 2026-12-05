@@ -704,3 +704,90 @@ html.eink-mode {
   opacity: 0.85;
 }
 
+
+/* Continuity motion tokens & missing enter animations (fixes unimplemented animate-in classes) */
+:root {
+  --motion-ease-continuity: cubic-bezier(0.32, 0.72, 0, 1);
+  --motion-dur-drawer: 380ms;
+  --motion-dur-full: 520ms;
+  --motion-dur-pill: 420ms;
+  --motion-dur-reduced: 150ms;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --motion-dur-drawer: 260ms;
+    --motion-dur-full: 350ms;
+    --motion-dur-pill: 280ms;
+  }
+}
+
+@keyframes luminaEnter {
+  from {
+    opacity: var(--lumina-enter-opacity, 0);
+    transform: translate3d(0, var(--lumina-enter-y, 0px), 0) scale(var(--lumina-enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-in,
+.animate-fade-in {
+  animation: luminaEnter var(--lumina-enter-dur, 200ms) var(--motion-ease-continuity) both;
+}
+.fade-in,
+.fade-in-0 {
+  --lumina-enter-opacity: 0;
+}
+.zoom-in-95 {
+  --lumina-enter-scale: 0.95;
+}
+.zoom-in-75 {
+  --lumina-enter-scale: 0.75;
+}
+.slide-in-from-bottom {
+  --lumina-enter-y: 24px;
+}
+.slide-in-from-bottom-2 {
+  --lumina-enter-y: 8px;
+}
+.slide-in-from-bottom-3 {
+  --lumina-enter-y: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 150ms !important;
+    animation-duration: 150ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .animate-in,
+  .animate-fade-in {
+    --lumina-enter-y: 0px;
+    --lumina-enter-scale: 1;
+  }
+  .animate-spin,
+  .animate-ping,
+  .animate-bounce,
+  .animate-pulse {
+    animation: none !important;
+  }
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--motion-dur-full, 350ms);
+  animation-timing-function: var(--motion-ease-continuity, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 150ms !important;
+  }
+}

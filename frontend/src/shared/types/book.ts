@@ -82,6 +82,7 @@ export interface BookChapter {
   content: string
   wordCount: number
   order: number
+  level?: number
   pageStart?: number
   pageEnd?: number
   totalPages?: number

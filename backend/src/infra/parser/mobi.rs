@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::infra::parser::epub::ParsedBook;
 use crate::infra::parser::html_converter::{html_to_reader_text, HtmlTagInfo};
 use crate::infra::parser::palmdoc::{decompress_palmdoc_lz77, strip_mobi_trailing_data};
-use crate::infra::parser::security::is_chapter_heading;
+use crate::infra::parser::security::{is_chapter_heading, MAX_DECOMPRESSED_BYTES};
 
 struct MobiMeta {
     title: String,
@@ -80,24 +80,28 @@ fn parse_mobi_meta(rec0: &[u8], records_len: usize, default_title: &str, default
     } else { 0 };
 
     let mut title = default_title.to_string();
-    if fn_off > 0 && fn_len > 0 && fn_off + fn_len <= rec0.len() {
-        let name_str = String::from_utf8_lossy(&rec0[fn_off..fn_off + fn_len]).trim_end_matches('\0').trim().to_string();
-        if !name_str.is_empty() { title = name_str; }
+    if fn_off > 0 && fn_len > 0 {
+        if let Some(fn_end) = fn_off.checked_add(fn_len) {
+            if fn_end <= rec0.len() {
+                let name_str = String::from_utf8_lossy(&rec0[fn_off..fn_end]).trim_end_matches('\0').trim().to_string();
+                if !name_str.is_empty() { title = name_str; }
+            }
+        }
     }
 
     let mut author = default_author.to_string();
     let mut publisher = "PalmDB MOBI".to_string();
     let (mut description, mut isbn, mut cover_offset, mut kf8_boundary_rec) = (None, None, None, None);
 
-    let exth_start = 16 + mobi_h_len;
-    if has_mobi && (exth_flags & 0x40 != 0) && exth_start + 12 <= rec0.len() && &rec0[exth_start..exth_start + 4] == b"EXTH" {
-        let exth_count = u32::from_be_bytes([rec0[exth_start + 8], rec0[exth_start + 9], rec0[exth_start + 10], rec0[exth_start + 11]]) as usize;
+    let exth_start = 16usize.saturating_add(mobi_h_len);
+    if has_mobi && (exth_flags & 0x40 != 0) && exth_start.checked_add(12).map(|e| e <= rec0.len()).unwrap_or(false) && &rec0[exth_start..exth_start + 4] == b"EXTH" {
+        let exth_count = (u32::from_be_bytes([rec0[exth_start + 8], rec0[exth_start + 9], rec0[exth_start + 10], rec0[exth_start + 11]]) as usize).min(4096);
         let mut pos = exth_start + 12;
         for _ in 0..exth_count {
-            if pos + 8 > rec0.len() { break; }
+            if pos.checked_add(8).map(|e| e > rec0.len()).unwrap_or(true) { break; }
             let r_type = u32::from_be_bytes([rec0[pos], rec0[pos + 1], rec0[pos + 2], rec0[pos + 3]]);
             let r_len = u32::from_be_bytes([rec0[pos + 4], rec0[pos + 5], rec0[pos + 6], rec0[pos + 7]]) as usize;
-            if r_len < 8 || pos + r_len > rec0.len() { break; }
+            if r_len < 8 || pos.checked_add(r_len).map(|e| e > rec0.len()).unwrap_or(true) { break; }
             let val = &rec0[pos + 8..pos + r_len];
             let val_str = String::from_utf8_lossy(val).trim_end_matches('\0').trim().to_string();
             match r_type {
@@ -175,7 +179,7 @@ fn extract_mobi_images(records: &[&[u8]], meta: &MobiMeta, covers_dir: &Path, fi
     (image_map, cover_url)
 }
 
-fn decompress_mobi_text(records: &[&[u8]], meta: &MobiMeta) -> String {
+fn decompress_mobi_text(records: &[&[u8]], meta: &MobiMeta) -> Result<String, String> {
     let mut compression = meta.compression;
     let mut text_cnt = meta.text_record_count;
     let mut extra_flags = meta.extra_data_flags;
@@ -200,18 +204,28 @@ fn decompress_mobi_text(records: &[&[u8]], meta: &MobiMeta) -> String {
         }
     }
 
-    let mut decompressed = Vec::new();
-    for r in text_start_rec..(text_start_rec + text_cnt) {
-        if r >= records.len() { break; }
-        let stripped = strip_mobi_trailing_data(records[r], extra_flags);
-        if compression == 2 {
-            decompressed.extend_from_slice(&decompress_palmdoc_lz77(stripped));
-        } else if compression == 1 {
-            decompressed.extend_from_slice(stripped);
-        }
+    if compression == 17480 {
+        return Err("暂不支持 HUFF/CDIC 压缩格式的 MOBI/AZW3，请转换为 EPUB 后导入".to_string());
+    }
+    if compression != 1 && compression != 2 {
+        return Err(format!("不支持的 MOBI 压缩编码 ({})", compression));
     }
 
-    crate::infra::parser::security::decode_text_bytes(&decompressed).replace('\0', "")
+    let max_total = MAX_DECOMPRESSED_BYTES as usize;
+    let mut decompressed = Vec::new();
+    for r in text_start_rec..text_start_rec.saturating_add(text_cnt) {
+        if r >= records.len() || decompressed.len() >= max_total { break; }
+        let stripped = strip_mobi_trailing_data(records[r], extra_flags);
+        let chunk = if compression == 2 {
+            decompress_palmdoc_lz77(stripped)
+        } else {
+            stripped.to_vec()
+        };
+        let remaining = max_total.saturating_sub(decompressed.len());
+        decompressed.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+    }
+
+    Ok(crate::infra::parser::security::decode_text_bytes(&decompressed).replace('\0', ""))
 }
 
 fn split_mobi_chapters(reader_content: &str, title: &str) -> Vec<serde_json::Value> {
@@ -317,7 +331,7 @@ pub fn parse_mobi(file_path: &Path, default_title: &str, default_author: &str, c
     let records = extract_records(&raw_bytes)?;
     let meta = parse_mobi_meta(records[0], records.len(), default_title, default_author)?;
     let (image_map, cover_url) = extract_mobi_images(&records, &meta, covers_dir, file_path);
-    let raw_html = decompress_mobi_text(&records, &meta);
+    let raw_html = decompress_mobi_text(&records, &meta)?;
 
     let reader_content = html_to_reader_text(&raw_html, |info: &HtmlTagInfo| -> Option<String> {
         if let Some(rec) = info.recindex {

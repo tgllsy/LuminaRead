@@ -58,6 +58,10 @@ pub async fn call_real_llm_copilot(
     } else {
         cfg.ai.api_base_url.trim().trim_end_matches('/')
     };
+    if !crate::infra::http::is_safe_resolved_url(base_url) {
+        tracing::warn!("Blocked unsafe AI base_url: {}", base_url);
+        return None;
+    }
 
     let model_name = if cfg.ai.model.trim().is_empty() {
         "deepseek-v4-flash"

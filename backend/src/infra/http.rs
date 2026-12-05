@@ -1,3 +1,4 @@
+use std::net::{IpAddr, ToSocketAddrs};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -37,12 +38,137 @@ pub fn shared_client() -> &'static reqwest::Client {
 }
 
 /// Canonical `reqwest::Client` factory used across AI, TTS, Discovery, and Export services.
+fn is_safe_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            let is_cgnat = o[0] == 100 && (o[1] & 0xc0) == 64;
+            !(v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || o[0] == 0
+                || is_cgnat)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_safe_ip(IpAddr::V4(mapped));
+            }
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80)
+        }
+    }
+}
+
+fn extract_url_host_port(raw_url: &str) -> Option<(String, u16)> {
+    let u = raw_url.trim().to_ascii_lowercase();
+    let default_port = if u.starts_with("https://") {
+        443
+    } else if u.starts_with("http://") {
+        80
+    } else {
+        return None;
+    };
+    let after_scheme = u.split("://").nth(1)?;
+    let authority = after_scheme.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    if host_port.starts_with('[') {
+        let end = host_port.find(']')?;
+        let host = &host_port[1..end];
+        let port = host_port[end + 1..]
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(default_port);
+        Some((host.to_string(), port))
+    } else if let Some((h, p)) = host_port.rsplit_once(':') {
+        let port = p.parse::<u16>().ok()?;
+        Some((h.to_string(), port))
+    } else {
+        Some((host_port.to_string(), default_port))
+    }
+}
+
+fn looks_like_nonstandard_ipv4(host: &str) -> bool {
+    // Reject decimal/hex/octal/shorthand numeric IPv4 encodings (e.g. 2130706433, 0x7f000001, 0177.0.0.1, 127.1)
+    let parts: Vec<&str> = host.split('.').collect();
+    !parts.is_empty()
+        && parts.len() <= 4
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && (p.chars().all(|c| c.is_ascii_digit())
+                    || p.strip_prefix("0x").map(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_hexdigit())).unwrap_or(false))
+        })
+}
+
+pub fn is_safe_external_url(raw_url: &str) -> bool {
+    let Some((host, _)) = extract_url_host_port(raw_url) else {
+        return false;
+    };
+    if host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.ends_with(".lan")
+    {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return is_safe_ip(ip);
+    }
+    if looks_like_nonstandard_ipv4(&host) {
+        return false;
+    }
+    true
+}
+
+/// Validates URL syntax plus resolved DNS IPs to block private/loopback targets.
+/// shortcut: sync DNS check before request, upgrade to custom reqwest::dns::Resolve to close DNS rebinding window
+pub fn is_safe_resolved_url(raw_url: &str) -> bool {
+    if !is_safe_external_url(raw_url) {
+        return false;
+    }
+    let Some((host, port)) = extract_url_host_port(raw_url) else {
+        return false;
+    };
+    if host.parse::<IpAddr>().is_ok() {
+        return true;
+    }
+    if let Ok(addrs) = (host.as_str(), port).to_socket_addrs() {
+        let mut saw_any = false;
+        for addr in addrs {
+            saw_any = true;
+            if !is_safe_ip(addr.ip()) {
+                return false;
+            }
+        }
+        if saw_any {
+            return true;
+        }
+    }
+    true
+}
+
 pub fn build_client(opts: HttpClientOptions<'_>) -> Option<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(opts.timeout_secs.max(1)))
         .connect_timeout(Duration::from_secs(opts.connect_timeout_secs.max(1)))
         .pool_idle_timeout(Duration::from_secs(90))
-        .tcp_nodelay(true);
+        .tcp_nodelay(true)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if is_safe_resolved_url(attempt.url().as_str()) {
+                attempt.follow()
+            } else {
+                attempt.error("unsafe redirect target")
+            }
+        }));
 
     if let Some(max_idle) = opts.pool_max_idle_per_host {
         builder = builder.pool_max_idle_per_host(max_idle);

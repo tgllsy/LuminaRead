@@ -2,7 +2,7 @@ use crate::infra::http::{
     build_client, shared_client, stream_response_capped, HttpClientOptions,
 };
 
-use super::sanitizer::is_safe_external_url;
+use crate::infra::http::is_safe_resolved_url;
 
 async fn fetch_via_custom_builder(
     url: &str,
@@ -49,7 +49,7 @@ async fn fetch_via_custom_builder(
 }
 
 pub async fn http_fetch_bytes(url: &str, proxy: &str, timeout_sec: u64) -> Option<Vec<u8>> {
-    if !is_safe_external_url(url) {
+    if !is_safe_resolved_url(url) {
         return None;
     }
     let clean_proxy = proxy.trim();

@@ -5,7 +5,7 @@ use crate::domain::traits::SourceRepository;
 use crate::error::{AppResult, DomainError};
 use crate::infra::http::{build_client, HttpClientOptions};
 
-use super::sanitizer::is_safe_external_url;
+use crate::infra::http::is_safe_resolved_url;
 
 fn valid_http_proxy(candidate: &str) -> Option<String> {
     let t = candidate.trim();
@@ -66,7 +66,7 @@ pub async fn test_source_connection(
     if target_url.is_empty() {
         target_url = "https://www.gutenberg.org".to_string();
     }
-    if !is_safe_external_url(&target_url) {
+    if !is_safe_resolved_url(&target_url) {
         return Err(DomainError::ValidationError("不支持非法的书源协议或内网环回地址".into()).into());
     }
 

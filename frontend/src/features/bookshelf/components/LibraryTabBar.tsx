@@ -1,6 +1,7 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { Plus, MoreHorizontal } from 'lucide-react'
 import type { ReadingLibrary } from '../types'
+import { useSlidingPill } from '../../../shared/helpers/motionHelpers'
 
 interface LibraryTabBarProps {
   libraries: ReadingLibrary[]
@@ -19,14 +20,33 @@ export const LibraryTabBar: React.FC<LibraryTabBarProps> = ({
   onSelectLibrary,
   onOpenCreateModal,
   onOpenEditModal,
-}) => (
-  <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none py-0.5 [-webkit-overflow-scrolling:touch] min-w-0 flex-1">
+}) => {
+  const barRef = useRef<HTMLDivElement | null>(null)
+  const pill = useSlidingPill(barRef, activeLibraryId)
+
+  return (
+  <div ref={barRef} className="relative flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none py-0.5 [-webkit-overflow-scrolling:touch] min-w-0 flex-1">
+    {pill.ready && (
+      <span
+        aria-hidden="true"
+        style={{
+          transform: `translate3d(${pill.left}px, 0, 0)`,
+          width: `${pill.width}px`,
+          height: `${pill.height}px`,
+          transition: pill.animate
+            ? 'transform var(--motion-dur-pill, 280ms) var(--motion-ease-continuity), width var(--motion-dur-pill, 280ms) var(--motion-ease-continuity)'
+            : 'none',
+        }}
+        className="pointer-events-none absolute left-0 top-0.5 rounded-full bg-slate-900/90 shadow-xs z-0"
+      />
+    )}
     <button
       type="button"
+      data-pill-key="all"
       onClick={() => onSelectLibrary('all')}
-      className={`px-3 py-1 sm:px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-[0.97] ${
+      className={`relative z-10 px-3 py-1 sm:px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-200 cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-[0.97] ${
         activeLibraryId === 'all'
-          ? 'bg-slate-900 text-white shadow-xs'
+          ? 'text-white'
           : 'bg-white border border-slate-200/90 text-slate-600 hover:text-slate-900 hover:bg-slate-50'
       }`}
     >
@@ -41,10 +61,11 @@ export const LibraryTabBar: React.FC<LibraryTabBarProps> = ({
       return (
         <div
           key={lib.id}
+          data-pill-key={lib.id}
           onClick={() => onSelectLibrary(lib.id)}
-          className={`group relative flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border shrink-0 active:scale-[0.97] ${
+          className={`group relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-200 cursor-pointer border shrink-0 active:scale-[0.97] ${
             isActive
-              ? 'bg-white border-slate-400 text-slate-900 shadow-xs'
+              ? 'border-transparent text-white'
               : 'bg-white/80 border-slate-200/80 text-slate-600 hover:text-slate-900 hover:bg-white'
           }`}
         >
@@ -78,4 +99,5 @@ export const LibraryTabBar: React.FC<LibraryTabBarProps> = ({
       <span>新建书库</span>
     </button>
   </div>
-)
+  )
+}

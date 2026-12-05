@@ -115,10 +115,12 @@ export const TocTab: React.FC<TocTabProps> = ({
       >
         {filteredToc.map((ch) => {
           const isCurrent = ch.index === currentChapterIndex
+          const indentPx = Math.min(3, ch.level ?? 0) * 14
           return (
             <button
               key={ch.id}
               ref={isCurrent ? currentItemRef : undefined}
+              style={indentPx > 0 ? { paddingLeft: `${14 + indentPx}px` } : undefined}
               onClick={() => {
                 onSelectChapter(ch.index)
                 onCloseIfOverlay()

@@ -1,7 +1,8 @@
 use serde_json::Value;
 
+use std::collections::HashMap;
 use crate::domain::entities::book::Book;
-use crate::domain::traits::ReaderRepository;
+use crate::domain::traits::{BookRepository, ReaderRepository};
 use crate::error::{AppResult, DomainError};
 
 pub async fn build_book_content(
@@ -50,11 +51,13 @@ pub async fn build_book_content(
                         .map(|s| s.chars().count() as i64)
                         .unwrap_or(0)
                 });
+            let level = ch.get("level").and_then(|v| v.as_u64()).unwrap_or(0);
             serde_json::json!({
                 "id": ch_id,
                 "index": idx,
                 "title": title,
                 "wordCount": word_count,
+                "level": level,
             })
         })
         .collect();
@@ -119,6 +122,89 @@ pub async fn build_book_content(
     }))
 }
 
+pub async fn build_book_content_indexed(
+    id: &str,
+    book: &Book,
+    toc: Vec<Value>,
+    book_repo: &dyn BookRepository,
+    reader_repo: &dyn ReaderRepository,
+    target_chapter: Option<usize>,
+) -> AppResult<Value> {
+    let progress = reader_repo.get_progress(id).await?.unwrap_or_else(|| {
+        crate::domain::entities::reader::ReadingProgress {
+            book_id: id.to_string(),
+            chapter_index: 0,
+            scroll_offset: 0.0,
+            cfi: Some("epubcfi(/6/2!/4/2)".to_string()),
+            percentage: 0.0,
+            device_name: Some("Web".to_string()),
+            updated_at: book.created_at.clone(),
+        }
+    });
+    let highlights = reader_repo.list_highlights(Some(id), None).await?;
+    let bookmarks = reader_repo.list_bookmarks(id).await?;
+
+    let max_idx = toc.len().saturating_sub(1);
+    let target_ch = target_chapter.unwrap_or(progress.chapter_index.max(0) as usize).min(max_idx);
+    let win_start = target_ch.saturating_sub(2);
+    let win_end = (target_ch + 4).min(max_idx);
+
+    let window_rows = book_repo.get_chapters_window(id, win_start, win_end).await?;
+    let window_map: HashMap<usize, Value> = window_rows.into_iter().collect();
+
+    let chapters: Vec<Value> = toc
+        .iter()
+        .enumerate()
+        .map(|(idx, t)| {
+            if let Some(full_ch) = window_map.get(&idx) {
+                full_ch.clone()
+            } else {
+                serde_json::json!({
+                    "id": t.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+                    "title": t.get("title").and_then(|v| v.as_str()).unwrap_or(""),
+                    "content": "",
+                    "wordCount": t.get("wordCount").and_then(|v| v.as_i64()).unwrap_or(0),
+                    "order": idx,
+                    "level": t.get("level").and_then(|v| v.as_u64()).unwrap_or(0),
+                    "_partial": true,
+                })
+            }
+        })
+        .collect();
+
+    Ok(serde_json::json!({
+        "book": book,
+        "toc": toc,
+        "chapters": chapters,
+        "is_lite": true,
+        "progress": progress,
+        "highlights": highlights,
+        "bookmarks": bookmarks,
+    }))
+}
+
+pub async fn build_single_chapter(
+    db: &crate::infra::db::DbContext,
+    mut ch_obj: Value,
+    bilingual: bool,
+) -> AppResult<Value> {
+    let bilingual_list: Vec<Value> = if !bilingual {
+        Vec::new()
+    } else {
+        let content = ch_obj.get("content").and_then(|v| v.as_str()).unwrap_or("");
+        let paras: Vec<String> = content
+            .split('\n')
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .collect();
+        crate::services::ai_service::translate_chapter_paragraphs(db, &paras).await
+    };
+    if let Some(obj) = ch_obj.as_object_mut() {
+        obj.insert("bilingual".to_string(), Value::Array(bilingual_list));
+    }
+    Ok(serde_json::json!({ "chapter": ch_obj }))
+}
+
 pub async fn build_book_chapter(
     db: &crate::infra::db::DbContext,
     chapters: &[Value],
@@ -126,27 +212,7 @@ pub async fn build_book_chapter(
     bilingual: bool,
 ) -> AppResult<Value> {
     if let Some(ch) = chapters.get(index) {
-        let mut ch_obj = ch.clone();
-        let bilingual_list: Vec<Value> = if !bilingual {
-            Vec::new()
-        } else {
-            let content = ch.get("content").and_then(|v| v.as_str()).unwrap_or("");
-            let paras: Vec<String> = content
-                .split('\n')
-                .map(|p| p.trim().to_string())
-                .filter(|p| !p.is_empty())
-                .collect();
-
-            crate::services::ai_service::translate_chapter_paragraphs(db, &paras).await
-        };
-
-        if let Some(obj) = ch_obj.as_object_mut() {
-            obj.insert("bilingual".to_string(), Value::Array(bilingual_list));
-        }
-
-        Ok(serde_json::json!({
-            "chapter": ch_obj
-        }))
+        build_single_chapter(db, ch.clone(), bilingual).await
     } else {
         Err(DomainError::ValidationError(format!("章节索引 {} 不存在", index)).into())
     }

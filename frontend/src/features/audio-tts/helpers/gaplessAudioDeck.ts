@@ -8,25 +8,39 @@ export interface GaplessAudioDeckManager {
   swapAndPlay: () => HTMLAudioElement
   pauseAll: () => void
   resetAll: () => void
+  destroy: () => void
   setPlaybackRate: (rate: number) => void
 }
 
 const registeredDeckAudios = new Set<HTMLAudioElement>()
 
+function detachAudioElement(el: HTMLAudioElement): void {
+  try {
+    el.onplay = null
+    el.onpause = null
+    el.onended = null
+    el.onerror = null
+    el.ontimeupdate = null
+    el.onloadedmetadata = null
+    el.pause()
+    el.removeAttribute('src')
+    el.load()
+  } catch {
+    // ignore
+  }
+}
+
+export function hasAnyPlayingDeckAudio(): boolean {
+  for (const el of registeredDeckAudios) {
+    if (!el.paused && !el.ended) return true
+  }
+  return false
+}
+
 export function stopAllRegisteredDeckAudios(exceptEl?: HTMLAudioElement | null): void {
   for (const el of registeredDeckAudios) {
     if (exceptEl && el === exceptEl) continue
-    try {
-      el.pause()
-      el.removeAttribute('src')
-      el.load()
-      el.onended = null
-      el.onerror = null
-      el.ontimeupdate = null
-      el.onloadedmetadata = null
-    } catch {
-      // ignore
-    }
+    detachAudioElement(el)
   }
 }
 
@@ -72,17 +86,7 @@ export function createGaplessAudioDeckPool(): GaplessAudioDeckManager {
     activeDeckId = activeDeckId === 'A' ? 'B' : 'A'
     const next = getActiveAudio()
 
-    try {
-      prev.pause()
-      prev.removeAttribute('src')
-      prev.load()
-      prev.onended = null
-      prev.onerror = null
-      prev.ontimeupdate = null
-      prev.onloadedmetadata = null
-    } catch {
-      // ignore
-    }
+    detachAudioElement(prev)
 
     return next
   }
@@ -101,27 +105,14 @@ export function createGaplessAudioDeckPool(): GaplessAudioDeckManager {
   }
 
   const resetAll = (): void => {
-    pauseAll()
-    try {
-      deckA.removeAttribute('src')
-      deckA.load()
-    } catch {
-      // ignore
-    }
-    try {
-      deckB.removeAttribute('src')
-      deckB.load()
-    } catch {
-      // ignore
-    }
-    deckA.onended = null
-    deckA.onerror = null
-    deckA.ontimeupdate = null
-    deckA.onloadedmetadata = null
-    deckB.onended = null
-    deckB.onerror = null
-    deckB.ontimeupdate = null
-    deckB.onloadedmetadata = null
+    detachAudioElement(deckA)
+    detachAudioElement(deckB)
+  }
+
+  const destroy = (): void => {
+    resetAll()
+    registeredDeckAudios.delete(deckA)
+    registeredDeckAudios.delete(deckB)
   }
 
   const setPlaybackRate = (rate: number): void => {
@@ -137,6 +128,7 @@ export function createGaplessAudioDeckPool(): GaplessAudioDeckManager {
     swapAndPlay,
     pauseAll,
     resetAll,
+    destroy,
     setPlaybackRate,
   }
 }

@@ -1,6 +1,7 @@
 import { computeActiveSentence, isNonSpokenMarkerParagraph, computeSentenceProgress } from '../helpers'
 import { resolveSentenceVoice } from './dialogueSpeaker'
 import { useTtsStore } from '../../../stores/ttsStore'
+import { stopAllRegisteredDeckAudios } from './gaplessAudioDeck'
 
 export interface AudioSessionHandlers {
   sessionId: number
@@ -109,8 +110,12 @@ export function bindAudioEventListeners(
         album: 'LuminaRead · 阅境神经语音',
       })
       navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
-      navigator.mediaSession.setActionHandler('play', () => { audio.play().catch(() => {}) })
-      navigator.mediaSession.setActionHandler('pause', () => { audio.pause(); flushCheckpointNow() })
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (sessionId === getSessionId()) { stopAllRegisteredDeckAudios(audio); audio.play().catch(() => {}) }
+      })
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (sessionId === getSessionId()) { audio.pause(); flushCheckpointNow() }
+      })
       navigator.mediaSession.setActionHandler('nexttrack', () => { if (sessionId === getSessionId()) onEnded() })
     } catch {
       // ignore unsupported MediaSession environments
@@ -257,6 +262,10 @@ export async function dispatchAudioPlayback(p: PlaybackDispatchParams): Promise<
     }
 
     if (audio.paused) {
+      stopAllRegisteredDeckAudios(audio)
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel() } catch {}
+      }
       const playPromise = audio.play()
       if (playPromise !== undefined) {
         try {

@@ -2,7 +2,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::infra::db::DbContext;
-use crate::infra::http::{build_client, HttpClientOptions};
+use crate::infra::http::{client_for_proxy, is_safe_resolved_url, stream_response_capped};
 
 pub fn sha256_hex(input: &str) -> String {
     let mut hasher = Sha256::new();
@@ -23,17 +23,17 @@ pub fn is_mostly_english_text(text: &str) -> bool {
     latin > cjk * 2 && latin > 3
 }
 
-fn get_translate_client() -> reqwest::Client {
+fn get_translate_client() -> Option<reqwest::Client> {
     let cfg = crate::config::current_config();
-    let proxy = cfg.proxy_url.trim();
-    build_client(HttpClientOptions {
-        timeout_secs: 6,
-        connect_timeout_secs: 3,
-        proxy_url: if proxy.is_empty() { None } else { Some(proxy) },
-        pool_max_idle_per_host: Some(16),
-        ..HttpClientOptions::default()
-    })
-    .unwrap_or_default()
+    client_for_proxy(cfg.proxy_url.trim(), 6, 3)
+}
+
+async fn fetch_json_capped(resp: reqwest::Response) -> Option<Value> {
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = stream_response_capped(resp, 2 * 1024 * 1024).await?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 pub fn is_valid_cached_translation(trans: &str) -> bool {
@@ -52,11 +52,11 @@ async fn call_google_clients5_translate(text: &str, target_lang: &str) -> Option
     }
     let cfg = crate::config::current_config();
     let endpoint = cfg.endpoints.google_translate_url.trim();
-    if endpoint.is_empty() {
+    if !is_safe_resolved_url(endpoint) {
         return None;
     }
 
-    let client = get_translate_client();
+    let client = get_translate_client()?;
     let resp = client
         .get(endpoint)
         .query(&[
@@ -68,10 +68,7 @@ async fn call_google_clients5_translate(text: &str, target_lang: &str) -> Option
         .send()
         .await
         .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let val: Value = resp.json().await.ok()?;
+    let val = fetch_json_capped(resp).await?;
 
     let arr = val.as_array()?;
     let first = arr.first()?;
@@ -96,21 +93,19 @@ async fn call_mymemory_translate(text: &str, target_lang: &str) -> Option<String
     }
     let cfg = crate::config::current_config();
     let endpoint = cfg.endpoints.mymemory_translate_url.trim();
-    if endpoint.is_empty() {
+    if !is_safe_resolved_url(endpoint) {
         return None;
     }
     let langpair = if target_lang == "en" { "zh-CN|en" } else { "en|zh-CN" };
-    let client = get_translate_client();
+    let client = get_translate_client()?;
 
-    let val: Value = client
+    let resp = client
         .get(endpoint)
         .query(&[("langpair", &langpair), ("q", &trimmed)])
         .send()
         .await
-        .ok()?
-        .json()
-        .await
         .ok()?;
+    let val = fetch_json_capped(resp).await?;
 
     let trans = val
         .get("responseData")
@@ -132,20 +127,18 @@ async fn call_youdao_translate(text: &str) -> Option<String> {
     }
     let cfg = crate::config::current_config();
     let endpoint = cfg.endpoints.youdao_translate_url.trim();
-    if endpoint.is_empty() {
+    if !is_safe_resolved_url(endpoint) {
         return None;
     }
 
-    let client = get_translate_client();
-    let val: Value = client
+    let client = get_translate_client()?;
+    let resp = client
         .get(endpoint)
         .query(&[("doctype", "json"), ("type", "AUTO"), ("i", trimmed)])
         .send()
         .await
-        .ok()?
-        .json()
-        .await
         .ok()?;
+    let val = fetch_json_capped(resp).await?;
 
     if val.get("errorCode").and_then(|v| v.as_i64()) != Some(0) {
         return None;

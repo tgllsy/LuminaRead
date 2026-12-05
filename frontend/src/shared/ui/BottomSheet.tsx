@@ -17,12 +17,17 @@ export interface BottomSheetProps {
 function useBottomSheetGesture(isOpen: boolean, onClose: () => void) {
   const [dragOffsetY, setDragOffsetY] = useState(0)
   const touchStartYRef = useRef<number | null>(null)
+  const touchStartTimeRef = useRef<number>(0)
+  const prevFocusRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     if (!isOpen) {
       setDragOffsetY(0)
+      if (prevFocusRef.current?.isConnected) prevFocusRef.current.focus()
+      prevFocusRef.current = null
       return
     }
+    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
@@ -31,7 +36,10 @@ function useBottomSheetGesture(isOpen: boolean, onClose: () => void) {
   }, [isOpen, onClose])
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 1) touchStartYRef.current = e.touches[0].clientY
+    if (e.touches.length === 1) {
+      touchStartYRef.current = e.touches[0].clientY
+      touchStartTimeRef.current = performance.now()
+    }
   }
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -41,7 +49,9 @@ function useBottomSheetGesture(isOpen: boolean, onClose: () => void) {
   }
 
   const handleTouchEnd = () => {
-    const shouldDismiss = dragOffsetY > 88
+    const elapsed = Math.max(1, performance.now() - touchStartTimeRef.current)
+    const velocity = dragOffsetY / elapsed
+    const shouldDismiss = dragOffsetY > 88 || (dragOffsetY > 36 && velocity > 0.45)
     setDragOffsetY(0)
     touchStartYRef.current = null
     if (shouldDismiss) onClose()

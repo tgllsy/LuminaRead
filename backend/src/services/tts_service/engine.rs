@@ -71,7 +71,7 @@ pub async fn synthesize_chunk_mp3(
     let (edge_voice, pitch, rate) = map_to_edge_voice(voice);
 
     let custom_ep = cfg.endpoints.custom_tts_url.trim();
-    if !custom_ep.is_empty() {
+    if !custom_ep.is_empty() && crate::infra::http::is_safe_resolved_url(custom_ep) {
         let c = client.unwrap_or_else(|| crate::infra::http::shared_client());
         if let Ok(resp) = c.get(custom_ep).query(&[("text", chunk), ("voice", voice)]).send().await {
             if resp.status().is_success() {

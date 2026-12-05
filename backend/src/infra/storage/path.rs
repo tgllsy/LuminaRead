@@ -13,6 +13,13 @@ pub fn sanitize_path(base: &Path, relative: &str) -> Option<PathBuf> {
         }
         out.push(seg);
     }
+    if base.exists() && out.exists() {
+        let canon_base = base.canonicalize().ok()?;
+        let canon_out = out.canonicalize().ok()?;
+        if !canon_out.starts_with(&canon_base) {
+            return None;
+        }
+    }
     Some(out)
 }
 

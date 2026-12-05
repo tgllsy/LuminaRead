@@ -24,8 +24,11 @@ function useHydrateStreamChapters({
   setContentData,
 }: UseChapterStreamOptions & { connectedChapterIndices: number[] }) {
   const inFlightFetchesRef = useRef<Set<string>>(new Set())
+  const [retryTick, setRetryTick] = useState(0)
 
   useEffect(() => {
+    let cancelled = false
+    let retryTimer: number | null = null
     if (!contentData || contentData.book.id !== activeBookId) return
     const indices = new Set<number>([chapterIndex, ...connectedChapterIndices])
     if (isContinuousSingleScroll && connectedChapterIndices.length > 0) {
@@ -58,13 +61,21 @@ function useHydrateStreamChapters({
               })
             }
           })
-          .catch(() => {})
+          .catch(() => {
+            if (!cancelled && retryTimer === null) {
+              retryTimer = window.setTimeout(() => setRetryTick((t) => t + 1), 1500)
+            }
+          })
           .finally(() => {
             inFlightFetchesRef.current.delete(reqKey)
           })
       }
     })
-  }, [contentData, activeBookId, chapterIndex, connectedChapterIndices, isContinuousSingleScroll, setContentData])
+    return () => {
+      cancelled = true
+      if (retryTimer !== null) window.clearTimeout(retryTimer)
+    }
+  }, [contentData, activeBookId, chapterIndex, connectedChapterIndices, isContinuousSingleScroll, setContentData, retryTick])
 }
 
 function useContinuousScrollEffect(

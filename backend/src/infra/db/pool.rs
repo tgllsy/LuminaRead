@@ -13,7 +13,7 @@ fn open_connection(path: &Path) -> Result<Connection, rusqlite::Error> {
          PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
          PRAGMA foreign_keys = ON;
-         PRAGMA cache_size = -64000;",
+         PRAGMA cache_size = -8000;",
     )?;
     Ok(conn)
 }
@@ -28,7 +28,7 @@ pub struct DbContext {
 impl DbContext {
     pub fn new(path: &Path) -> Result<Self, rusqlite::Error> {
         let first_conn = open_connection(path)?;
-        let max_conns = 16;
+        let max_conns = 6;
         Ok(Self {
             pool: Arc::new(Mutex::new(vec![first_conn])),
             semaphore: Arc::new(Semaphore::new(max_conns)),
@@ -67,7 +67,9 @@ impl DbContext {
             }
 
             if let Ok(mut guard) = pool.lock() {
-                guard.push(conn);
+                if guard.len() < 4 {
+                    guard.push(conn);
+                }
             }
 
             result.map_err(InfraError::Database)

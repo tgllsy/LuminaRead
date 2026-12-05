@@ -19,7 +19,9 @@ pub fn parse_bool(s: &str) -> bool {
 }
 
 pub fn escape_toml_str(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace(['\r', '\n'], "")
 }
 
 pub fn clean_toml_value(raw: &str) -> String {
@@ -78,4 +80,17 @@ pub fn parse_simple_toml(content: &str) -> HashMap<String, String> {
         }
     }
     map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_escape_toml_str_blocks_injection() {
+        let raw = "x\"\n[storage]\ndist_dir = \"/\"";
+        let esc = escape_toml_str(raw);
+        assert!(!esc.contains('\n') && !esc.contains('\r'));
+        assert!(esc.contains("\\\""));
+    }
 }

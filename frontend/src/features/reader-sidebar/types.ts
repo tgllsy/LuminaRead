@@ -17,6 +17,7 @@ export interface TocItem {
   index: number
   title: string
   wordCount: number
+  level?: number
 }
 
 export type NotesViewMode = 'list' | 'mindmap'

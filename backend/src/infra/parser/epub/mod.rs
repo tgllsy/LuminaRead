@@ -14,7 +14,7 @@ use assets::{
     extract_zip_images, is_boilerplate_spine_item, is_usable_chapter_title, resolve_cover_url,
 };
 pub use opf::{extract_tag_content, normalize_zip_path, parse_nav_titles, parse_ncx_titles};
-use opf::{extract_attr, parse_opf_details};
+use opf::{extract_attr, parse_nav_toc, parse_ncx_toc, parse_opf_details, TocEntry};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ParsedBook {
@@ -51,15 +51,14 @@ fn locate_opf_path(
         .unwrap_or_default()
 }
 
-fn load_toc_titles(
+fn load_toc_entries(
     zip: &mut zip::ZipArchive<File>,
     nav_path: Option<&str>,
     ncx_path: Option<&str>,
     all_zip_names: &HashSet<String>,
     lower_to_actual: &HashMap<String, String>,
-) -> HashMap<String, String> {
-    let mut toc_titles = HashMap::new();
-
+) -> HashMap<String, Vec<TocEntry>> {
+    let mut by_path: HashMap<String, Vec<TocEntry>> = HashMap::new();
     let resolve = |rel: &str| -> Option<String> {
         if all_zip_names.contains(rel) {
             Some(rel.to_string())
@@ -68,31 +67,78 @@ fn load_toc_titles(
         }
     };
 
+    let mut parsed: Vec<TocEntry> = Vec::new();
     if let Some(actual_nav) = nav_path.and_then(resolve) {
         let n_dir = actual_nav.rfind('/').map(|i| &actual_nav[..=i]).unwrap_or("");
         if let Ok(mut n_file) = zip.by_name(&actual_nav) {
             let mut n_raw = Vec::new();
             if Read::take(&mut n_file, 10 * 1024 * 1024).read_to_end(&mut n_raw).is_ok() {
-                let n_str = decode_text_bytes(&n_raw);
-                toc_titles.extend(parse_nav_titles(&n_str, n_dir));
+                parsed = parse_nav_toc(&decode_text_bytes(&n_raw), n_dir);
             }
         }
     }
-
-    if let Some(actual_ncx) = ncx_path.and_then(resolve) {
-        let ncx_dir = actual_ncx.rfind('/').map(|i| &actual_ncx[..=i]).unwrap_or("");
-        if let Ok(mut ncx_file) = zip.by_name(&actual_ncx) {
-            let mut ncx_raw = Vec::new();
-            if Read::take(&mut ncx_file, 10 * 1024 * 1024).read_to_end(&mut ncx_raw).is_ok() {
-                let ncx_str = decode_text_bytes(&ncx_raw);
-                for (k, v) in parse_ncx_titles(&ncx_str, ncx_dir) {
-                    toc_titles.entry(k).or_insert(v);
+    if parsed.is_empty() {
+        if let Some(actual_ncx) = ncx_path.and_then(resolve) {
+            let ncx_dir = actual_ncx.rfind('/').map(|i| &actual_ncx[..=i]).unwrap_or("");
+            if let Ok(mut ncx_file) = zip.by_name(&actual_ncx) {
+                let mut ncx_raw = Vec::new();
+                if Read::take(&mut ncx_file, 10 * 1024 * 1024).read_to_end(&mut ncx_raw).is_ok() {
+                    parsed = parse_ncx_toc(&decode_text_bytes(&ncx_raw), ncx_dir);
                 }
             }
         }
     }
 
-    toc_titles
+    for mut entry in parsed {
+        let actual = resolve(&entry.path).unwrap_or_else(|| entry.path.clone());
+        entry.path = actual.clone();
+        by_path.entry(actual).or_default().push(entry);
+    }
+    by_path
+}
+
+fn find_anchor_offset(html: &str, fragment: &str) -> Option<usize> {
+    for attr in ["id", "name"] {
+        for quote in ['"', '\''] {
+            let needle = format!("{attr}={quote}{fragment}{quote}");
+            if let Some(pos) = html.find(&needle) {
+                return html[..pos].rfind('<').or(Some(pos));
+            }
+        }
+    }
+    None
+}
+
+fn split_html_by_toc<'a>(html: &'a str, entries: &[TocEntry]) -> Vec<(&'a str, Option<String>, usize)> {
+    if entries.len() <= 1 {
+        let first = entries.first();
+        return vec![(html, first.map(|e| e.title.clone()), first.map(|e| e.level).unwrap_or(0))];
+    }
+    let mut anchors: Vec<(usize, String, usize)> = Vec::new();
+    for e in entries {
+        let off = match e.fragment.as_deref() {
+            Some(frag) => find_anchor_offset(html, frag),
+            None => Some(0),
+        };
+        if let Some(pos) = off {
+            if anchors.last().map(|(p, _, _)| *p) != Some(pos) {
+                anchors.push((pos, e.title.clone(), e.level));
+            }
+        }
+    }
+    if anchors.len() <= 1 {
+        let first = entries.first();
+        return vec![(html, first.map(|e| e.title.clone()), first.map(|e| e.level).unwrap_or(0))];
+    }
+    anchors.sort_by_key(|(p, _, _)| *p);
+    let mut slices = Vec::with_capacity(anchors.len());
+    for (idx, (start, t, lvl)) in anchors.iter().enumerate() {
+        let end = anchors.get(idx + 1).map(|(p, _, _)| *p).unwrap_or(html.len());
+        if end > *start {
+            slices.push((&html[*start..end], Some(t.clone()), *lvl));
+        }
+    }
+    slices
 }
 
 fn resolve_chapter_entries(
@@ -231,7 +277,7 @@ pub fn parse_epub(
     }
 
     let cover_url = resolve_cover_url(opf_cover_path.as_deref(), &image_map);
-    let toc_titles = load_toc_titles(
+    let toc_by_path = load_toc_entries(
         &mut zip,
         nav_path.as_deref(),
         ncx_path.as_deref(),
@@ -258,24 +304,29 @@ pub fn parse_epub(
                 total_decompressed_bytes += raw.len() as u64;
                 let html = decode_text_bytes(&raw);
                 let ch_dir = ch_name.rfind('/').map(|i| &ch_name[..=i]).unwrap_or("");
-                let text = html_to_reader_text(&html, |info| {
-                    resolve_chapter_image(info, ch_dir, prefix_stem, covers_dir, &image_map)
-                });
+                let file_tocs = toc_by_path.get(ch_name).map(|v| v.as_slice()).unwrap_or(&[]);
 
-                let word_count = text.trim().chars().count();
-                let has_images = text.contains("[[BOOK_IMAGE:");
-                if word_count > 5 || has_images {
-                    let toc_title = toc_titles.get(ch_name).cloned();
-                    let heading_title = extract_tag_content(&html, "h1")
-                        .or_else(|| extract_tag_content(&html, "h2"))
-                        .or_else(|| extract_tag_content(&html, "h3"))
+                for (seg_html, toc_title, toc_level) in split_html_by_toc(&html, file_tocs) {
+                    let text = html_to_reader_text(seg_html, |info| {
+                        resolve_chapter_image(info, ch_dir, prefix_stem, covers_dir, &image_map)
+                    });
+                    let word_count = text.trim().chars().count();
+                    let has_images = text.contains("[[BOOK_IMAGE:");
+                    if word_count <= 5 && !has_images {
+                        continue;
+                    }
+
+                    let heading_title = extract_tag_content(seg_html, "h1")
+                        .or_else(|| extract_tag_content(seg_html, "h2"))
+                        .or_else(|| extract_tag_content(seg_html, "h3"))
                         .map(|s| strip_html_tags(&s))
                         .filter(|s| is_usable_chapter_title(s, &title));
-                    let html_doc_title = extract_tag_content(&html, "title")
+                    let html_doc_title = extract_tag_content(seg_html, "title")
                         .map(|s| strip_html_tags(&s))
                         .filter(|s| is_usable_chapter_title(s, &title));
 
-                    let candidate_title = heading_title.or(toc_title).or(html_doc_title).unwrap_or_default();
+                    // Prefer explicit TOC title when present, fall back to heading/title
+                    let candidate_title = toc_title.or(heading_title).or(html_doc_title).unwrap_or_default();
                     let trimmed_cand = candidate_title.trim();
 
                     if !has_images && is_boilerplate_spine_item(trimmed_cand, &text, word_count) {
@@ -298,6 +349,7 @@ pub fn parse_epub(
                         "content": text,
                         "wordCount": word_count,
                         "order": order,
+                        "level": toc_level,
                     }));
                 }
             }

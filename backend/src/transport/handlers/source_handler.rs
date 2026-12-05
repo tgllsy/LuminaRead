@@ -1,6 +1,6 @@
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     Json,
 };
 use serde::Deserialize;
@@ -91,10 +91,12 @@ pub struct TestSourcePayload {
 }
 
 pub async fn update_source(
+    headers: HeaderMap,
     Path(id): Path<String>,
     State(state): State<AppState>,
     Json(payload): Json<UpdateSourcePayload>,
 ) -> AppResult<Json<Value>> {
+    crate::transport::handlers::stats_handler::verify_admin_auth(&headers)?;
     let enabled_i64 = payload.enabled.as_ref().map(|v| {
         if v.as_bool() == Some(true) || v.as_i64() == Some(1) { 1 } else { 0 }
     });
@@ -162,9 +164,11 @@ pub async fn update_source(
 }
 
 pub async fn test_source_connection(
+    headers: HeaderMap,
     State(state): State<AppState>,
     payload: Option<Json<TestSourcePayload>>,
 ) -> AppResult<Json<Value>> {
+    crate::transport::handlers::stats_handler::verify_admin_auth(&headers)?;
     let p = payload.map(|j| j.0).unwrap_or_default();
     let res = state
         .discovery_service
@@ -191,9 +195,11 @@ pub async fn discover_search(
 }
 
 pub async fn discover_download(
+    headers: HeaderMap,
     State(state): State<AppState>,
     Json(payload): Json<Value>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
+    crate::transport::handlers::stats_handler::verify_admin_auth(&headers)?;
     let res = state.discovery_service.discover_download(payload).await?;
     Ok((StatusCode::CREATED, Json(res)))
 }

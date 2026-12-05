@@ -36,23 +36,7 @@ impl BookServiceImpl {
         let chapters_cache = Arc::new(Mutex::new(HashMap::new()));
         let pdf_in_flight = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
 
-        let cache_clone = Arc::clone(&chapters_cache);
-        let repo_clone = Arc::clone(&repo);
-        tokio::spawn(async move {
-            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-            if let Ok(recent_books) = repo_clone.list(&BookFilter::default()).await {
-                for b in recent_books.into_iter().take(5) {
-                    if let Ok(Some(raw)) = repo_clone.get_raw_chapters(&b.id).await {
-                        let parsed: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
-                        if !parsed.is_empty() {
-                            if let Ok(mut c) = cache_clone.lock() {
-                                c.insert(b.id, Arc::new(parsed));
-                            }
-                        }
-                    }
-                }
-            }
-        });
+        // Chapters are loaded O(1) on demand from book_chapters; avoid cold-start full-book JSON deserialization
 
         Self {
             db,
@@ -140,8 +124,34 @@ impl BookService for BookServiceImpl {
             if book.cover_url.starts_with("/data/covers/") {
                 let cover_rel = book.cover_url.trim_start_matches("/data/covers/");
                 if !cover_rel.is_empty() && (cover_rel.starts_with("cover_pdf_") || cover_rel.contains(id)) {
-                    let cover_path = self.config.covers_dir.join(cover_rel);
-                    let _ = tokio::fs::remove_file(&cover_path).await;
+                    if let Some(cover_path) = crate::infra::storage::sanitize_path(&self.config.covers_dir, cover_rel) {
+                        let _ = tokio::fs::remove_file(&cover_path).await;
+                    }
+                }
+            }
+            // Remove extracted EPUB/MOBI chapter images belonging to this book's file stem
+            let stem: String = PathBuf::from(&book.file_path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(id)
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .take(16)
+                .collect();
+            if stem.len() >= 6 {
+                let prefixes = [
+                    format!("epub_img_{}_", stem),
+                    format!("epub_b64_{}_", stem),
+                    format!("mobi_img_{}_", stem),
+                ];
+                if let Ok(mut rd) = tokio::fs::read_dir(&self.config.covers_dir).await {
+                    while let Ok(Some(entry)) = rd.next_entry().await {
+                        if let Some(name) = entry.file_name().to_str() {
+                            if prefixes.iter().any(|p| name.starts_with(p)) {
+                                let _ = tokio::fs::remove_file(entry.path()).await;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -150,11 +160,28 @@ impl BookService for BookServiceImpl {
 
     async fn get_book_content(&self, id: &str, is_lite: bool, target_chapter: Option<usize>) -> AppResult<Value> {
         let book = self.get_book_details(id).await?;
+        if is_lite {
+            let toc = self.repo.get_chapter_toc(id).await?;
+            if toc.len() > 12 {
+                return content::build_book_content_indexed(
+                    id,
+                    &book,
+                    toc,
+                    self.repo.as_ref(),
+                    self.reader_repo.as_ref(),
+                    target_chapter,
+                )
+                .await;
+            }
+        }
         let full_chapters = self.get_full_chapters(id).await?;
         content::build_book_content(id, &book, &full_chapters, self.reader_repo.as_ref(), is_lite, target_chapter).await
     }
 
     async fn get_book_chapter(&self, id: &str, index: usize, bilingual: bool) -> AppResult<Value> {
+        if let Some(ch) = self.repo.get_chapter_by_index(id, index).await? {
+            return content::build_single_chapter(&self.db, ch, bilingual).await;
+        }
         let chapters = self.get_full_chapters(id).await?;
         content::build_book_chapter(&self.db, &chapters, index, bilingual).await
     }

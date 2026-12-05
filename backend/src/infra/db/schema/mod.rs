@@ -44,6 +44,17 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
           created_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS book_chapters (
+          book_id TEXT NOT NULL,
+          chapter_index INTEGER NOT NULL,
+          chapter_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          content TEXT NOT NULL,
+          word_count INTEGER NOT NULL DEFAULT 0,
+          level INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (book_id, chapter_index)
+        );
+
         CREATE TABLE IF NOT EXISTS book_paragraphs (
           id TEXT PRIMARY KEY,
           book_id TEXT NOT NULL,

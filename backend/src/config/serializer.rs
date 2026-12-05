@@ -150,8 +150,21 @@ pub fn apply_json_patch(cfg: &mut AppConfig, patch: &Value) {
     if let Some(v) = get_str(ep, "libgen_url") { cfg.endpoints.libgen_url = v; }
 
     let ai = patch.get("ai").unwrap_or(patch);
-    if let Some(v) = get_str(ai, "api_key") { if v != "******" { cfg.ai.api_key = v; } }
-    if let Some(v) = get_str(ai, "api_base_url") { cfg.ai.api_base_url = v.trim_end_matches('/').to_string(); }
+    let new_key = get_str(ai, "api_key").filter(|v| v != "******");
+    let base_changed = if let Some(v) = get_str(ai, "api_base_url") {
+        let next = v.trim_end_matches('/').to_string();
+        let changed = next != cfg.ai.api_base_url;
+        cfg.ai.api_base_url = next;
+        changed
+    } else {
+        false
+    };
+    if let Some(v) = new_key {
+        cfg.ai.api_key = v;
+    } else if base_changed {
+        // Prevent bearer token exfiltration when base URL changes without re-supplying key
+        cfg.ai.api_key.clear();
+    }
     if let Some(v) = get_str(ai, "model") { cfg.ai.model = v; }
     if let Some(v) = ai.get("temperature").and_then(|v| v.as_f64()) { cfg.ai.temperature = v as f32; }
     if let Some(v) = ai.get("max_tokens").and_then(|v| v.as_u64()) { cfg.ai.max_tokens = v as usize; }
@@ -212,11 +225,11 @@ model = "{ai_model}"
 temperature = {ai_temperature}
 max_tokens = {ai_max_tokens}
 "#,
-        host = cfg.host,
+        host = escape_toml_str(&cfg.host),
         port = cfg.port,
-        api_prefix = cfg.api_prefix,
-        api_base_url = cfg.api_base_url,
-        log_level = cfg.log_level,
+        api_prefix = escape_toml_str(&cfg.api_prefix),
+        api_base_url = escape_toml_str(&cfg.api_base_url),
+        log_level = escape_toml_str(&cfg.log_level),
         max_upload_mb = cfg.max_upload_mb,
         prefer_external_dist = cfg.prefer_external_dist,
         data_dir = escape_toml_str(&cfg.data_dir.to_string_lossy()),
@@ -225,25 +238,25 @@ max_tokens = {ai_max_tokens}
         proxy_url = escape_toml_str(&cfg.proxy_url),
         connect_timeout_secs = cfg.connect_timeout_secs,
         request_timeout_secs = cfg.request_timeout_secs,
-        google_translate_url = cfg.endpoints.google_translate_url,
-        mymemory_translate_url = cfg.endpoints.mymemory_translate_url,
-        youdao_translate_url = cfg.endpoints.youdao_translate_url,
-        edge_tts_ws_url = cfg.endpoints.edge_tts_ws_url,
-        google_tts_url = cfg.endpoints.google_tts_url,
-        baidu_tts_url = cfg.endpoints.baidu_tts_url,
-        youdao_tts_url = cfg.endpoints.youdao_tts_url,
-        custom_tts_url = cfg.endpoints.custom_tts_url,
-        default_tts_voice = cfg.endpoints.default_tts_voice,
-        lifeos_api_url = cfg.endpoints.lifeos_api_url,
-        zlib_url = cfg.endpoints.zlib_url,
-        annas_archive_url = cfg.endpoints.annas_archive_url,
-        gutenberg_url = cfg.endpoints.gutenberg_url,
-        openlibrary_url = cfg.endpoints.openlibrary_url,
-        archive_org_url = cfg.endpoints.archive_org_url,
-        standard_opds_url = cfg.endpoints.standard_opds_url,
-        calibre_opds_url = cfg.endpoints.calibre_opds_url,
-        wikisource_api_url = cfg.endpoints.wikisource_api_url,
-        libgen_url = cfg.endpoints.libgen_url,
+        google_translate_url = escape_toml_str(&cfg.endpoints.google_translate_url),
+        mymemory_translate_url = escape_toml_str(&cfg.endpoints.mymemory_translate_url),
+        youdao_translate_url = escape_toml_str(&cfg.endpoints.youdao_translate_url),
+        edge_tts_ws_url = escape_toml_str(&cfg.endpoints.edge_tts_ws_url),
+        google_tts_url = escape_toml_str(&cfg.endpoints.google_tts_url),
+        baidu_tts_url = escape_toml_str(&cfg.endpoints.baidu_tts_url),
+        youdao_tts_url = escape_toml_str(&cfg.endpoints.youdao_tts_url),
+        custom_tts_url = escape_toml_str(&cfg.endpoints.custom_tts_url),
+        default_tts_voice = escape_toml_str(&cfg.endpoints.default_tts_voice),
+        lifeos_api_url = escape_toml_str(&cfg.endpoints.lifeos_api_url),
+        zlib_url = escape_toml_str(&cfg.endpoints.zlib_url),
+        annas_archive_url = escape_toml_str(&cfg.endpoints.annas_archive_url),
+        gutenberg_url = escape_toml_str(&cfg.endpoints.gutenberg_url),
+        openlibrary_url = escape_toml_str(&cfg.endpoints.openlibrary_url),
+        archive_org_url = escape_toml_str(&cfg.endpoints.archive_org_url),
+        standard_opds_url = escape_toml_str(&cfg.endpoints.standard_opds_url),
+        calibre_opds_url = escape_toml_str(&cfg.endpoints.calibre_opds_url),
+        wikisource_api_url = escape_toml_str(&cfg.endpoints.wikisource_api_url),
+        libgen_url = escape_toml_str(&cfg.endpoints.libgen_url),
         ai_api_key = escape_toml_str(&cfg.ai.api_key),
         ai_base_url = escape_toml_str(&cfg.ai.api_base_url),
         ai_model = escape_toml_str(&cfg.ai.model),

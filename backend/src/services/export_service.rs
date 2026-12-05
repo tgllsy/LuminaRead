@@ -150,7 +150,7 @@ pub async fn export_lifeos(
 
     let mut remote_synced = false;
     let endpoint = cfg.endpoints.lifeos_api_url.trim().to_string();
-    if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
+    if crate::infra::http::is_safe_resolved_url(&endpoint) {
         if let Some(client) = build_client(HttpClientOptions {
             timeout_secs: 5,
             connect_timeout_secs: 3,
