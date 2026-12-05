@@ -4,6 +4,16 @@
 
 ---
 
+## [v2.0.6] - 2026-12-05
+
+### 🛡️ 安全加固、解析引擎与音频交互修复
+
+* **全链路安全加固**：收紧 Android WebView 权限与 `network_security_config.xml` 明文限制；后端收紧 CORS 来源白名单、增加非回环监听缺失 `ADMIN_TOKEN` 告警，强化外链 URL 与 DNS 解析 SSRF 校验及路径边界防护。
+* **EPUB/MOBI 解析与章节独立存储**：增强 EPUB NAV/NCX 目录层级识别与按锚点切分章节能力；新增 `book_repo/chapters.rs` 独立章节表同步存储与按需读取，优化大书读取与缓存清理性能。
+* **前端 TTS 无缝播放与动效降级**：修复 `gaplessAudioDeck` 单实例播放约束与保活/合成逻辑，补全单元测试；新增 `motionHelpers.ts` 支持 View Transitions 与墨水屏/减弱动效模式优雅降级。
+
+---
+
 ## [v2.0.5] - 2026-11-30
 
 ### ⚡ 首屏渲染稳定性优化
