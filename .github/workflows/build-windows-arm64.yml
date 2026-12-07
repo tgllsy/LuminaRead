@@ -4,9 +4,19 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "config.toml"
+      - ".github/workflows/build-windows-arm64.yml"
   pull_request:
     branches:
       - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "config.toml"
+      - ".github/workflows/build-windows-arm64.yml"
   workflow_dispatch:
 
 permissions:

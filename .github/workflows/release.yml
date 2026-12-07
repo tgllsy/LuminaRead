@@ -18,6 +18,31 @@ env:
 
 jobs:
   # ------------------------------------------------------------------
+  # 前端静态资源单次构建：产物供 4 个桌面平台 + Android 共 5 个任务复用（减少 80% 前端重复编译）
+  # ------------------------------------------------------------------
+  build-frontend:
+    name: Build Frontend (Shared)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build Frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------
   # 桌面四平台：各跑在真实系统 runner 上
   #   linux         -> x86_64-unknown-linux-musl  (静态链接，零依赖)
   #   windows (x64) -> x86_64-pc-windows-msvc     (runner 原生工具链)
@@ -26,6 +51,7 @@ jobs:
   # ------------------------------------------------------------------
   build-desktop:
     name: Desktop (${{ matrix.platform }})
+    needs: [build-frontend]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -56,19 +82,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      # 复用单次构建的前端静态产物供 backend/build.rs 内嵌
+      - name: Download Frontend Dist
+        uses: actions/download-artifact@v4
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      # 前端静态资源必须先构建：backend/build.rs 将 ../frontend/dist 内嵌进二进制
-      - name: Build Frontend
-        shell: bash
-        run: |
-          cd frontend
-          npm ci --no-audit --no-fund
-          npm run build
+          name: frontend-dist
+          path: frontend/dist
 
       - name: Setup MSVC for ARM64
         if: matrix.msvc-arch != ''
@@ -119,6 +138,7 @@ jobs:
   # ------------------------------------------------------------------
   build-android:
     name: Android (ARM64 APK)
+    needs: [build-frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -131,17 +151,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: actions/setup-node@v4
+      - name: Download Frontend Dist
+        uses: actions/download-artifact@v4
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Build Frontend
-        run: |
-          cd frontend
-          npm ci --no-audit --no-fund
-          npm run build
+          name: frontend-dist
+          path: frontend/dist
 
       - uses: dtolnay/rust-toolchain@stable
         with:
