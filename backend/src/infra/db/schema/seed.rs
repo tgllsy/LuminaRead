@@ -3,10 +3,10 @@ use rusqlite::Connection;
 pub(super) fn seed_defaults(conn: &Connection) -> rusqlite::Result<()> {
     let now = chrono::Utc::now().to_rfc3339();
 
-    let lib_cnt: i64 = conn
-        .query_row("SELECT COUNT(*) FROM reading_libraries", [], |r| r.get(0))
+    let has_libs: i64 = conn
+        .query_row("SELECT EXISTS(SELECT 1 FROM reading_libraries LIMIT 1)", [], |r| r.get(0))
         .unwrap_or(0);
-    if lib_cnt == 0 {
+    if has_libs == 0 {
         let default_libs = [
             ("lib-default", "全部馆藏", "📚", "#2563eb", "系统默认全量书籍馆藏", 0),
             ("lib-tech", "技术架构与工程", "⚡", "#0f766e", "系统架构、编程语言与底层原理精选", 10),
@@ -101,16 +101,16 @@ pub(super) fn ensure_fts_populated(conn: &Connection) -> rusqlite::Result<()> {
         );
     }
 
-    let para_cnt: i64 = conn
-        .query_row("SELECT COUNT(*) FROM book_paragraphs", [], |r| r.get(0))
+    let has_paras: i64 = conn
+        .query_row("SELECT EXISTS(SELECT 1 FROM book_paragraphs LIMIT 1)", [], |r| r.get(0))
         .unwrap_or(0);
-    if para_cnt == 0 {
+    if has_paras == 0 {
         backfill_paragraphs_and_fts(conn)?;
     } else {
-        let fts_cnt: i64 = conn
-            .query_row("SELECT COUNT(*) FROM book_fts", [], |r| r.get(0))
+        let has_fts: i64 = conn
+            .query_row("SELECT EXISTS(SELECT 1 FROM book_fts LIMIT 1)", [], |r| r.get(0))
             .unwrap_or(0);
-        if fts_cnt == 0 {
+        if has_fts == 0 {
             let _ = conn.execute(
                 "INSERT INTO book_fts (paragraph_id, book_id, chapter_index, paragraph_index, book_title, chapter_title, content)
                  SELECT id, book_id, CAST(chapter_index AS TEXT), CAST(paragraph_index AS TEXT), book_title, chapter_title, content

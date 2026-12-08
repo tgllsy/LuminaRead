@@ -4,6 +4,15 @@
 
 ---
 
+## [v2.0.8] - 2026-12-08
+
+### ⚡ 大库冷启动秒开修复（~5 分钟 ➔ 亚秒级）
+
+* **消除 FTS5 启动全表扫描**：将 `schema/seed.rs` 启动检查中的 `SELECT COUNT(*) FROM book_paragraphs / book_fts / reading_libraries` 改为 `SELECT EXISTS(SELECT 1 ... LIMIT 1)`，彻底避免启动时遍历 200MB+ FTS5 虚表数据页。
+* **增量迁移版本门控**：`schema/mod.rs` 引入 `PRAGMA user_version = 2` 版本门控，仅在首次升级执行 `ALTER TABLE` / `json_array_length(chapters_json)` 回填与建索引，后续冷启动零多余磁盘扫描。
+
+---
+
 ## [v2.0.7] - 2026-12-08
 
 ### 🚀 极致瘦身、首屏拆包与全链路性能优化
