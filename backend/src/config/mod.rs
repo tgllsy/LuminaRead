@@ -51,7 +51,7 @@ impl AppConfig {
                 eprintln!("{}", err);
                 std::process::exit(1);
             }
-            Some(cli::CliActionResult::Continue { explicit_config, print_config_only, .. }) => {
+            Some(cli::CliActionResult::Continue { explicit_config, print_config_only }) => {
                 (explicit_config, print_config_only)
             }
             None => (None, false),

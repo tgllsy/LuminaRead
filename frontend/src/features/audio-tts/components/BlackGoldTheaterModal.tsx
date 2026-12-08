@@ -1,15 +1,13 @@
-import React, { useState, useRef } from 'react'
-import { BottomSheet } from '../../../shared/ui/BottomSheet'
+import React, { useState, useEffect, useRef } from 'react'
+import {
+  Play, Pause, SkipBack, SkipForward, RotateCcw, RotateCw,
+  Mic, Gauge, Moon, ChevronDown, BookOpen, X, Check, Loader2,
+} from 'lucide-react'
 import { useTtsStore } from '../../../stores/ttsStore'
-import { KaraokeTranscriptStream } from './KaraokeTranscriptStream'
-import { TheaterHeader } from './TheaterHeader'
-import { TheaterLeftStage } from './TheaterLeftStage'
-import { TheaterTransportBar } from './TheaterTransportBar'
-import { MobileMusicPlayerView } from './MobileMusicPlayerView'
-import { AmbientMixerModal } from './AmbientMixerModal'
-import { useAmbientMixer } from '../hooks/useAmbientMixer'
-import { ALL_FALLBACK_VOICES, DEFAULT_THEATER_PARAGRAPHS } from '../constants'
-import type { NeuralVoiceOption, AmbientPreset } from '../types'
+import { DEFAULT_VOICES, DEFAULT_THEATER_PARAGRAPHS, SPEED_PRESETS, SLEEP_TIMER_OPTIONS } from '../constants'
+import { KtvSentenceHighlight } from '../../../shared/ui/KtvSentenceHighlight'
+import { findSentenceRangeInText } from '../helpers'
+import type { NeuralVoiceOption } from '../types'
 import type { BookSummary } from '../../../shared/types'
 
 export interface BlackGoldTheaterModalProps {
@@ -41,57 +39,6 @@ export interface BlackGoldTheaterModalProps {
   onSelectSpeed?: (speed: number) => void
   sleepRemainingText?: string
   onSelectSleepTimer?: (minutes: number) => void
-  rainVol?: number
-  fireVol?: number
-  windVol?: number
-  onChangeRain?: (val: number) => void
-  onChangeFire?: (val: number) => void
-  onChangeWind?: (val: number) => void
-  ambientPreset?: AmbientPreset
-  ambientVolume?: number
-  ambientEnabled?: boolean
-  onToggleAmbientEnabled?: () => void
-  onSetAmbientEnabled?: (enabled: boolean) => void
-  isAmbientActive?: boolean
-  onSelectAmbientPreset?: (preset: AmbientPreset) => void
-  onChangeAmbientVolume?: (vol: number) => void
-}
-
-function useSwipeDownHide(onClose: () => void) {
-  const [dragY, setDragY] = useState(0)
-  const startYRef = useRef<number | null>(null)
-  const startXRef = useRef<number | null>(null)
-
-  const onTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length !== 1) return
-    const target = e.target as HTMLElement | null
-    const scrollable = target?.closest('[data-tts-scroll="true"]') as HTMLElement | null
-    if (scrollable && scrollable.scrollTop > 4) {
-      startYRef.current = null
-      return
-    }
-    startYRef.current = e.touches[0].clientY
-    startXRef.current = e.touches[0].clientX
-  }
-
-  const onTouchMove = (e: React.TouchEvent) => {
-    if (startYRef.current === null || startXRef.current === null || e.touches.length !== 1) return
-    const dy = e.touches[0].clientY - startYRef.current
-    const dx = Math.abs(e.touches[0].clientX - startXRef.current)
-    if (dy > 8 && dy > dx * 1.2) {
-      setDragY(dy)
-    }
-  }
-
-  const onTouchEnd = () => {
-    const shouldHide = dragY > 56
-    setDragY(0)
-    startYRef.current = null
-    startXRef.current = null
-    if (shouldHide) onClose()
-  }
-
-  return { dragY, onTouchStart, onTouchMove, onTouchEnd }
 }
 
 export const BlackGoldTheaterModal: React.FC<BlackGoldTheaterModalProps> = ({
@@ -99,44 +46,30 @@ export const BlackGoldTheaterModal: React.FC<BlackGoldTheaterModalProps> = ({
   bookId: propBookId, bookTitle: propBookTitle, bookAuthor: propBookAuthor,
   coverUrl: propCoverUrl, coverColor: propCoverColor, chapterTitle: propChapterTitle,
   paragraphs: propParagraphs, currentParagraphIndex: propCurrentParaIdx,
-  onSelectParagraph, isPlaying: propIsPlaying, onTogglePlayPause: propTogglePlayPause,
-  onStepPrev, onStepNext, onSeekBySeconds, voices: propVoices,
-  activeVoice: propActiveVoice, onSelectVoice, speed: propSpeed, onSelectSpeed,
-  sleepRemainingText, onSelectSleepTimer, rainVol: propRainVol, fireVol: propFireVol,
-  windVol: propWindVol, onChangeRain, onChangeFire, onChangeWind,
-  ambientPreset: propAmbientPreset, ambientVolume: propAmbientVolume,
-  ambientEnabled: propAmbientEnabled, onToggleAmbientEnabled,
-  isAmbientActive: propIsAmbientActive, onSelectAmbientPreset, onChangeAmbientVolume,
+  onSelectParagraph, isPlaying: propIsPlaying, isLoading = false,
+  onTogglePlayPause: propTogglePlayPause, onStepPrev, onStepNext, onSeekBySeconds,
+  voices: propVoices, activeVoice: propActiveVoice, onSelectVoice,
+  speed: propSpeed, onSelectSpeed, sleepRemainingText, onSelectSleepTimer,
 }) => {
   const audioStatus = useTtsStore((s) => s.audioStatus)
   const checkpoint = useTtsStore((s) => s.checkpoint)
   const triggerTogglePlayPause = useTtsStore((s) => s.triggerTogglePlayPause)
+  const activeSentence = useTtsStore((s) => s.activeSentence)
   const storeParaIdx = useTtsStore((s) => s.activePara ?? audioStatus.paragraphIndex ?? 0)
   const currentParaIdx = propCurrentParaIdx ?? storeParaIdx
 
-  const [internalSpeed, setInternalSpeed] = useState(1.0)
-  const [internalSleepMinutes, setInternalSleepMinutes] = useState(0)
-  const [internalVoice, setInternalVoice] = useState('zh-CN-XiaoxiaoNeural')
-  const [showAmbientModal, setShowAmbientModal] = useState(false)
-  const [showVoiceModal, setShowVoiceModal] = useState(false)
+  const [panel, setPanel] = useState<'none' | 'voice' | 'speed' | 'timer'>('none')
+  const [localSpeed, setLocalSpeed] = useState(1.0)
+  const [localVoice, setLocalVoice] = useState(DEFAULT_VOICES[0].id)
+  const activeParaRef = useRef<HTMLButtonElement | null>(null)
 
-  const swipe = useSwipeDownHide(onClose)
-  const fallbackAmb = useAmbientMixer(isOpen && !onChangeRain ? 'off' : 'off', 0.5)
-
-  const effectiveRain = propRainVol !== undefined ? propRainVol : fallbackAmb.rainVol
-  const effectiveFire = propFireVol !== undefined ? propFireVol : fallbackAmb.fireVol
-  const effectiveWind = propWindVol !== undefined ? propWindVol : fallbackAmb.windVol
-  const handleRainChange = onChangeRain || fallbackAmb.setRainVol
-  const handleFireChange = onChangeFire || fallbackAmb.setFireVol
-  const handleWindChange = onChangeWind || fallbackAmb.setWindVol
-
-  const effectiveAmbientPreset = propAmbientPreset !== undefined ? propAmbientPreset : fallbackAmb.ambientPreset
-  const effectiveAmbientVolume = propAmbientVolume !== undefined ? propAmbientVolume : fallbackAmb.ambientVolume
-  const effectiveAmbientEnabled = propAmbientEnabled !== undefined ? propAmbientEnabled : fallbackAmb.ambientEnabled
-  const handleToggleAmbientEnabled = onToggleAmbientEnabled || fallbackAmb.toggleAmbientEnabled
-  const effectiveIsAmbientActive = propIsAmbientActive !== undefined ? propIsAmbientActive : fallbackAmb.isAmbientActive
-  const handleSelectAmbientPreset = onSelectAmbientPreset || fallbackAmb.setAmbientPreset
-  const handleChangeAmbientVolume = onChangeAmbientVolume || fallbackAmb.setAmbientVolume
+  useEffect(() => {
+    if (!isOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { panel !== 'none' ? setPanel('none') : onClose() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isOpen, panel, onClose])
+  useEffect(() => { activeParaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, [currentParaIdx, isOpen])
 
   if (!isOpen) return null
 
@@ -148,130 +81,197 @@ export const BlackGoldTheaterModal: React.FC<BlackGoldTheaterModalProps> = ({
   const isPlaying = propIsPlaying ?? audioStatus.playing
   const coverUrl = propCoverUrl || currentBook?.cover_url
   const coverColor = propCoverColor || currentBook?.cover_color || '#1e293b'
+  const voices = propVoices?.length ? propVoices : DEFAULT_VOICES
+  const effectiveVoice = propActiveVoice || localVoice
+  const effectiveSpeed = propSpeed ?? localSpeed
+  const activeVoiceLabel = voices.find((v) => v.id === effectiveVoice)?.shortName || '音色'
+  const paragraphs = propParagraphs?.length ? propParagraphs : DEFAULT_THEATER_PARAGRAPHS
+  const totalParas = paragraphs.length
+  const progressPct = Math.round(((currentParaIdx + 1) / Math.max(1, totalParas)) * 100)
 
-  const effectiveVoice = propActiveVoice || internalVoice
-  const effectiveSpeed = propSpeed ?? internalSpeed
-  const effectiveVoices = propVoices && propVoices.length > 0 ? propVoices : ALL_FALLBACK_VOICES
-  const activeVoiceObj = effectiveVoices.find((v) => v.id === effectiveVoice)
-  const activeVoiceLabel = activeVoiceObj?.shortName || activeVoiceObj?.name?.split(' ')[0] || '音色'
-  const effectiveParagraphs = propParagraphs && propParagraphs.length > 0 ? propParagraphs : DEFAULT_THEATER_PARAGRAPHS
-  const totalParagraphs = effectiveParagraphs.length
-  const progressPct = Math.round(((currentParaIdx + 1) / Math.max(1, totalParagraphs)) * 100)
-
-  const handleTogglePlay = () => { if (propTogglePlayPause) propTogglePlayPause(); else triggerTogglePlayPause() }
-  const handleVoiceChange = (vId: string) => { setInternalVoice(vId); onSelectVoice?.(vId) }
-  const handleSpeedChange = (speedVal: number) => { setInternalSpeed(speedVal); onSelectSpeed?.(speedVal) }
-  const handleSleepTimerChange = (minutes: number) => { setInternalSleepMinutes(minutes); onSelectSleepTimer?.(minutes) }
-  const handleReturnToReader = () => {
-    if (onLocateOriginalText) onLocateOriginalText()
-    else if (targetBookId && onOpenReader) onOpenReader(targetBookId)
-    else onClose()
-  }
-  const handleExit = () => {
-    if (onExitListening) {
-      onExitListening()
-      return
-    }
-    fallbackAmb.stopAmbientAudio()
-    useTtsStore.getState().setListeningCapsuleDismissed(true)
-    useTtsStore.getState().setAudioStatus({
-      active: false,
-      playing: false,
-      paused: false,
-      loading: false,
-      ambientActive: false,
-    })
-    onClose()
+  const handleTogglePlay = () => {
+    if (propTogglePlayPause) propTogglePlayPause()
+    else triggerTogglePlayPause()
   }
 
   return (
-    <div
-      onTouchStart={swipe.onTouchStart}
-      onTouchMove={swipe.onTouchMove}
-      onTouchEnd={swipe.onTouchEnd}
-      style={swipe.dragY > 0 ? { transform: `translateY(${swipe.dragY}px)`, transition: 'none' } : undefined}
-      className="fixed inset-0 h-dvh pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] z-50 bg-[#0c0d14] text-white flex flex-col select-none overflow-hidden transition-transform duration-200 ease-out animate-in fade-in-0"
-    >
-      <div className="hidden lg:block">
-        <TheaterHeader title={title} chapterTitle={chapterTitle} onReturnToReader={handleReturnToReader} onExitListening={handleExit} onClose={onClose} />
-      </div>
+    <div className="fixed inset-0 z-[140] flex flex-col bg-slate-950 text-slate-100 select-none overflow-hidden">
+      {/* Header */}
+      <header className="flex items-center justify-between px-4 sm:px-6 h-14 border-b border-slate-800/80 shrink-0">
+        <button type="button" onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-slate-800 text-slate-300" title="最小化">
+          <ChevronDown className="w-5 h-5" />
+        </button>
+        <div className="min-w-0 text-center px-3">
+          <div className="text-sm font-semibold truncate">{title}</div>
+          <div className="text-xs text-slate-400 truncate">{chapterTitle}</div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {(onLocateOriginalText || (onOpenReader && targetBookId)) && (
+            <button
+              type="button"
+              onClick={() => (onLocateOriginalText ? onLocateOriginalText() : targetBookId && onOpenReader?.(targetBookId))}
+              className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">看原文</span>
+            </button>
+          )}
+          {onExitListening && (
+            <button type="button" onClick={onExitListening} className="p-2 rounded-full hover:bg-slate-800 text-slate-400 hover:text-rose-400" title="停止听书">
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </header>
 
-      {/* 移动端：音乐播放器样式（支持下滑隐藏与黑胶/词幕切换） */}
-      <MobileMusicPlayerView
-        title={title} author={author} chapterTitle={chapterTitle} coverUrl={coverUrl} coverColor={coverColor}
-        paragraphs={effectiveParagraphs} currentParaIdx={currentParaIdx} totalParagraphs={totalParagraphs}
-        progressPct={progressPct} isPlaying={isPlaying} effectiveSpeed={effectiveSpeed}
-        sleepRemainingText={sleepRemainingText} internalSleepMinutes={internalSleepMinutes}
-        activeVoiceLabel={activeVoiceLabel} isAmbientActive={effectiveAmbientEnabled && effectiveIsAmbientActive}
-        ambientPreset={effectiveAmbientPreset} onClose={onClose} onReturnToReader={handleReturnToReader}
-        onExitListening={handleExit}
-        onSelectParagraph={onSelectParagraph || (() => {})}
-        onSeekBySeconds={onSeekBySeconds} onStepPrev={onStepPrev} onStepNext={onStepNext}
-        onTogglePlay={handleTogglePlay} onSelectSpeed={handleSpeedChange}
-        onSelectSleepTimer={handleSleepTimerChange} onToggleAmbient={() => setShowAmbientModal((v) => !v)}
-        onOpenVoiceModal={() => setShowVoiceModal(true)}
-      />
+      {/* Main Stage: Cover + Karaoke Transcript */}
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row max-w-5xl w-full mx-auto overflow-hidden">
+        <div className="flex md:flex-col items-center justify-center gap-4 px-6 py-4 md:w-72 shrink-0 border-b md:border-b-0 md:border-r border-slate-800/60">
+          <div
+            className="w-16 h-22 md:w-44 md:h-60 rounded-xl shadow-2xl overflow-hidden flex items-center justify-center border border-slate-700/60 shrink-0"
+            style={{ backgroundColor: coverColor }}
+          >
+            {coverUrl ? (
+              <img src={coverUrl} alt={title} className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-xs md:text-base font-serif text-white/90 text-center px-2 line-clamp-3">{title}</span>
+            )}
+          </div>
+          <div className="min-w-0 md:text-center">
+            <div className="text-sm md:text-base font-semibold text-white truncate">{title}</div>
+            {author && <div className="text-xs text-slate-400 truncate mt-0.5">{author}</div>}
+            <div className="text-[11px] text-amber-400/90 mt-1">{activeVoiceLabel} · {effectiveSpeed}x</div>
+          </div>
+        </div>
 
-      {/* 桌面端：双栏大剧场（TheaterLeftStage 内部自带 hidden lg:flex，且承载双端共用的声源库 BottomSheet） */}
-      <div className="lg:flex-1 lg:flex lg:overflow-hidden">
-        <TheaterLeftStage
-          title={title} author={author} coverUrl={coverUrl} coverColor={coverColor} isPlaying={isPlaying}
-          effectiveVoice={effectiveVoice} voices={effectiveVoices} onVoiceChange={handleVoiceChange}
-          ambientPreset={effectiveAmbientPreset} ambientVolume={effectiveAmbientVolume}
-          onSelectAmbientPreset={handleSelectAmbientPreset} onChangeAmbientVolume={handleChangeAmbientVolume}
-          rainVol={effectiveRain} fireVol={effectiveFire} windVol={effectiveWind}
-          onChangeRain={handleRainChange} onChangeFire={handleFireChange} onChangeWind={handleWindChange}
-          onOpenAmbientModal={() => setShowAmbientModal(true)} ambientEnabled={effectiveAmbientEnabled}
-          onToggleAmbientEnabled={handleToggleAmbientEnabled} externalVoiceModalOpen={showVoiceModal}
-          onSetExternalVoiceModalOpen={setShowVoiceModal}
-        />
-        <div className="hidden lg:flex flex-1 overflow-hidden">
-          <KaraokeTranscriptStream
-            paragraphs={effectiveParagraphs} currentParagraphIndex={currentParaIdx}
-            chapterTitle={chapterTitle} onSelectParagraph={onSelectParagraph || (() => {})}
-          />
+        <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 space-y-4">
+          {paragraphs.map((para, idx) => {
+            const isActive = idx === currentParaIdx
+            const range = isActive && activeSentence ? findSentenceRangeInText(para, activeSentence) : null
+            return (
+              <button
+                key={idx}
+                ref={isActive ? activeParaRef : null}
+                type="button"
+                onClick={() => onSelectParagraph?.(idx)}
+                className={`block w-full text-left leading-relaxed transition-all rounded-xl px-3.5 py-2.5 ${
+                  isActive ? 'bg-amber-500/10 text-amber-50 text-base sm:text-lg font-medium ring-1 ring-amber-400/30' : 'text-slate-400 hover:text-slate-200 text-sm sm:text-base'
+                }`}
+              >
+                {isActive && range ? (
+                  <>
+                    <span>{para.slice(0, range.start)}</span>
+                    <KtvSentenceHighlight sentenceText={para.slice(range.start, range.end)} />
+                    <span>{para.slice(range.end)}</span>
+                  </>
+                ) : (
+                  para
+                )}
+              </button>
+            )
+          })}
         </div>
       </div>
 
-      <div className="hidden lg:block">
-        <TheaterTransportBar
-          currentParaIdx={currentParaIdx} totalParagraphs={totalParagraphs} progressPct={progressPct}
-          isPlaying={isPlaying} effectiveSpeed={effectiveSpeed} sleepRemainingText={sleepRemainingText}
-          internalSleepMinutes={internalSleepMinutes} onSeekBySeconds={onSeekBySeconds}
-          onStepPrev={onStepPrev} onStepNext={onStepNext} onTogglePlay={handleTogglePlay}
-          onToggleSpeed={() => {
-            const speeds = [0.8, 1.0, 1.25, 1.5, 2.0]
-            handleSpeedChange(speeds[(speeds.indexOf(effectiveSpeed) + 1) % speeds.length])
-          }}
-          onSelectSpeed={handleSpeedChange}
-          onToggleSleepTimer={() => {
-            const timers = [15, 30, 45, 60, 0]
-            handleSleepTimerChange(timers[(timers.indexOf(internalSleepMinutes) + 1) % timers.length])
-          }}
-          onSelectSleepTimer={handleSleepTimerChange} onSelectParagraph={onSelectParagraph}
-          isAmbientActive={effectiveAmbientEnabled && effectiveIsAmbientActive} ambientPreset={effectiveAmbientPreset}
-          onToggleAmbient={() => setShowAmbientModal((v) => !v)} onOpenVoiceModal={() => setShowVoiceModal(true)}
-          activeVoiceLabel={activeVoiceLabel}
-        />
-      </div>
-
-      <BottomSheet
-        isOpen={showAmbientModal} onClose={() => setShowAmbientModal(false)}
-        title="白噪音伴读调音台" subtitle="自由混音环境声效，沉浸专注阅读"
-        isDark={true} maxWidthClass="md:max-w-lg"
-      >
-        <div className="p-5 sm:p-6">
-          <AmbientMixerModal
-            ambientEnabled={effectiveAmbientEnabled} onToggleEnabled={handleToggleAmbientEnabled}
-            ambientPreset={effectiveAmbientPreset} ambientVolume={effectiveAmbientVolume}
-            onSelectPreset={handleSelectAmbientPreset} onVolumeChange={handleChangeAmbientVolume}
-            pillIdleCls="bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10"
-            accentActivePillCls="bg-emerald-600 text-white font-bold border border-emerald-500 shadow-md shadow-emerald-500/20"
-            mutedTextCls="text-slate-400"
-          />
+      {panel !== 'none' && (
+        <div className="border-t border-slate-800 bg-slate-900/95 px-4 sm:px-6 py-3 max-h-56 overflow-y-auto shrink-0">
+          <div className="max-w-3xl mx-auto">
+            {panel === 'voice' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {voices.map((v) => {
+                  const active = v.id === effectiveVoice
+                  return (
+                    <button key={v.id} type="button" onClick={() => { setLocalVoice(v.id); onSelectVoice?.(v.id); setPanel('none') }}
+                      className={`text-left px-3 py-2 rounded-xl border text-xs flex items-center justify-between ${active ? 'border-amber-400 bg-amber-500/15 text-amber-100' : 'border-slate-800 bg-slate-800/60 text-slate-300 hover:bg-slate-800'}`}>
+                      <div className="min-w-0 pr-2"><div className="font-medium truncate">{v.name}</div><div className="text-[11px] text-slate-400 truncate">{v.badge || v.description}</div></div>
+                      {active && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+            {panel === 'speed' && (
+              <div className="flex flex-wrap gap-2 justify-center">
+                {SPEED_PRESETS.map((spd) => (
+                  <button key={spd} type="button" onClick={() => { setLocalSpeed(spd); onSelectSpeed?.(spd); setPanel('none') }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-mono ${Math.abs(effectiveSpeed - spd) < 0.05 ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}`}>{spd}x</button>
+                ))}
+              </div>
+            )}
+            {panel === 'timer' && (
+              <div className="flex flex-wrap gap-2 justify-center">
+                {SLEEP_TIMER_OPTIONS.map((opt) => (
+                  <button key={opt.id} type="button" onClick={() => { onSelectSleepTimer?.(opt.mins); setPanel('none') }}
+                    className="px-3.5 py-2 rounded-xl text-xs bg-slate-800 text-slate-200 hover:bg-amber-500 hover:text-slate-950">{opt.label}</button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-      </BottomSheet>
+      )}
+
+      {/* Transport Footer */}
+      <footer className="border-t border-slate-800/90 bg-slate-950/95 px-4 sm:px-6 py-3.5 shrink-0">
+        <div className="max-w-3xl mx-auto space-y-3">
+          <div className="flex items-center gap-3 text-[11px] text-slate-400 font-mono">
+            <span>{currentParaIdx + 1}/{totalParas}</span>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, totalParas - 1)}
+              value={Math.min(currentParaIdx, Math.max(0, totalParas - 1))}
+              onChange={(e) => onSelectParagraph?.(Number(e.target.value))}
+              className="flex-1 accent-amber-400 h-1.5 cursor-pointer"
+            />
+            <span>{progressPct}%</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button type="button" onClick={() => setPanel(panel === 'voice' ? 'none' : 'voice')} className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs text-slate-300 flex items-center gap-1">
+                <Mic className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline max-w-[96px] truncate">{activeVoiceLabel}</span>
+              </button>
+              <button type="button" onClick={() => setPanel(panel === 'speed' ? 'none' : 'speed')} className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs text-slate-300 flex items-center gap-1 font-mono">
+                <Gauge className="w-3.5 h-3.5 text-amber-400" />
+                <span>{effectiveSpeed}x</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 sm:gap-3">
+              {onSeekBySeconds && (
+                <button type="button" onClick={() => onSeekBySeconds(-15)} className="p-2 rounded-full hover:bg-slate-800 text-slate-300" title="后退 15 秒">
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              )}
+              <button type="button" onClick={onStepPrev} className="p-2 rounded-full hover:bg-slate-800 text-slate-200" title="上一段">
+                <SkipBack className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleTogglePlay}
+                className="w-12 h-12 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 flex items-center justify-center shadow-lg"
+                title={isPlaying ? '暂停' : '播放'}
+              >
+                {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
+              </button>
+              <button type="button" onClick={onStepNext} className="p-2 rounded-full hover:bg-slate-800 text-slate-200" title="下一段">
+                <SkipForward className="w-5 h-5" />
+              </button>
+              {onSeekBySeconds && (
+                <button type="button" onClick={() => onSeekBySeconds(15)} className="p-2 rounded-full hover:bg-slate-800 text-slate-300" title="前进 15 秒">
+                  <RotateCw className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <button type="button" onClick={() => setPanel(panel === 'timer' ? 'none' : 'timer')} className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs text-slate-300 flex items-center gap-1">
+              <Moon className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">{sleepRemainingText || '定时'}</span>
+            </button>
+          </div>
+        </div>
+      </footer>
     </div>
   )
 }
-

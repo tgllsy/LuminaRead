@@ -13,7 +13,9 @@ fn open_connection(path: &Path) -> Result<Connection, rusqlite::Error> {
          PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
          PRAGMA foreign_keys = ON;
-         PRAGMA cache_size = -8000;",
+         PRAGMA temp_store = MEMORY;
+         PRAGMA cache_size = -32000;
+         PRAGMA mmap_size = 67108864;",
     )?;
     Ok(conn)
 }
@@ -67,7 +69,7 @@ impl DbContext {
             }
 
             if let Ok(mut guard) = pool.lock() {
-                if guard.len() < 4 {
+                if guard.len() < 6 {
                     guard.push(conn);
                 }
             }

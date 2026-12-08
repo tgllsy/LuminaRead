@@ -1,11 +1,3 @@
-export { GlobalSearchModal, ReadingStatsModal } from './components'
-export type {
-  GlobalSearchModalProps,
-  ReadingStatsModalProps,
-  StatsOverview,
-  HeatmapCell,
-  ExportMarkdownResponse,
-  SyncLifeOsResponse,
-} from './types'
-export { searchStatsApi } from './api'
-export { useGlobalSearch, useReadingStats } from './hooks'
+export { GlobalSearchModal } from './components/GlobalSearchModal'
+export { ReadingStatsModal } from './components/ReadingStatsModal'
+export type { GlobalSearchModalProps, ReadingStatsModalProps, StatsOverview } from './types'

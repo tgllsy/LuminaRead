@@ -266,6 +266,7 @@ fn apply_incremental_migrations(conn: &Connection) {
          CREATE INDEX IF NOT EXISTS idx_sessions_book_date ON reading_sessions(book_id, session_date);
          CREATE INDEX IF NOT EXISTS idx_sessions_date ON reading_sessions(session_date);
          CREATE INDEX IF NOT EXISTS idx_highlights_created ON highlights(created_at DESC);
+         CREATE INDEX IF NOT EXISTS idx_highlights_book_ch ON highlights(book_id, chapter_index);
          CREATE INDEX IF NOT EXISTS idx_download_tasks_status ON download_tasks(status);
          CREATE INDEX IF NOT EXISTS idx_ai_conversations_book ON ai_conversations(book_id, created_at DESC);
          CREATE INDEX IF NOT EXISTS idx_tts_cache_hash_voice ON tts_audio_cache(text_hash, voice);",

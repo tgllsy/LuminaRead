@@ -4,6 +4,16 @@
 
 ---
 
+## [v2.0.7] - 2026-12-08
+
+### 🚀 极致瘦身、首屏拆包与全链路性能优化
+
+* **代码库深度瘦身（-40.7%）**：全仓库净删 198 个冗余文件、23,024 行代码，前端 `audio-tts`、`reader`、`reader-controls`、`copilot`、`reader-sidebar`、`bookshelf`、`notes`、`discovery`、`search-stats` 全面去重整合，并引入 `ReaderRenderContext` 消除 25+ Props 跨层透传。
+* **首屏与包体优化**：`pdfDocumentCache` 改为按需动态加载 `pdfjs-dist` 并拆出 `vendor-pdf` 独立分包，首屏最大 JS Chunk 由 757 kB 降至 296 kB（-61%，0 超限告警），CSS 体积由 158 kB 降至 82 kB（-48%）；KTV 朗读状态更新节流至 ≤15Hz，大幅降低重渲染开销。
+* **后端配置、SQLite 与检索加速**：`config/` 改为 `serde_json` 映射消除四重样板；`sanitizer.rs` 繁简转换升级为 `OnceLock<HashMap>` `O(1)` 查表；SQLite 启用 32 MB 页缓存、64 MB `mmap`、`temp_store=MEMORY`、满额 6 连接复用及 `idx_highlights_book_ch` 复合索引；发布配置启用 `opt-level = "z"` + `lto = "fat"` + `strip = true`。
+
+---
+
 ## [v2.0.6] - 2026-12-05
 
 ### 🛡️ 安全加固、解析引擎与音频交互修复

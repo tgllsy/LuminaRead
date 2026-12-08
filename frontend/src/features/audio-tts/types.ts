@@ -2,38 +2,9 @@ import type { TtsCheckpoint, TtsAudioStatus, PlayParagraphRequest } from '../../
 
 export type { TtsCheckpoint, TtsAudioStatus, PlayParagraphRequest }
 
-export type VoiceCategory = 'recommended' | 'flagship' | 'drama' | 'podcast' | 'dialect' | 'bilingual' | 'all'
-
 export type SleepTimerMode = 'off' | '15' | '30' | '45' | '60' | 'chapter_end'
 
-export type ActiveTtsDrawer =
-  | 'none'
-  | 'voices'
-  | 'speed'
-  | 'ambient'
-  | 'sleep'
-  | 'paragraphs'
-
-export type AmbientPreset =
-  | 'off'
-  | 'rain'
-  | 'fire'
-  | 'wind'
-  | 'study'
-  | 'waves'
-  | 'cafe'
-  | 'pink_noise'
-  | 'white_noise'
-  | 'brown_noise'
-
-export type ReaderTheme =
-  | 'light'
-  | 'sepia'
-  | 'parchment'
-  | 'green'
-  | 'sepia_green'
-  | 'dark'
-  | 'eink'
+export type ReaderTheme = 'light' | 'sepia' | 'parchment' | 'green' | 'sepia_green' | 'dark' | 'eink'
 
 export interface NeuralVoiceOption {
   id: string
@@ -66,21 +37,9 @@ export interface CachedAudioBlob {
   isDualRole?: boolean
 }
 
-export interface AmbientSoundConfig {
-  id: AmbientPreset
-  name: string
-  description: string
-  audioSrc?: string
-  category?: 'nature' | 'scene' | 'noise'
-  cutoffFrequency?: number
-  whiteRatio?: number
-}
-
 export interface VoicesApiResponse {
   voices: NeuralVoiceOption[]
-  cache_stats?: {
-    cached_clips: number
-  }
+  cache_stats?: { cached_clips: number }
 }
 
 export interface SynthesizeSpeechResponse {
@@ -118,27 +77,3 @@ export interface AmbientAndTTSBarProps {
   getVisibleParagraphIndex?: () => number
   onOpenToc?: () => void
 }
-
-export interface UseTtsLifecycleProps {
-  ttsPlaying: boolean
-  ttsPaused: boolean
-  ttsLoading: boolean
-  ambientPreset: string
-  bookId: string
-  bookTitle: string
-  chapterIndex: number
-  chapterTitle?: string
-  activeParagraphIndex: number | null
-  totalParagraphs: number
-  activeSentenceSnippet: string
-  resumeRequestNonce: number
-  togglePlayPauseNonce: number
-  playParagraphRequest: PlayParagraphRequest | null
-  paragraphsLength: number
-  onAudioStatusChange?: (status: TtsAudioStatus) => void
-  onResumeCheckpoint: (cp: TtsCheckpoint) => void
-  onTogglePlayPause: () => void
-  onPlayParagraph: (paraIdx: number, chapIdx: number) => void
-  onStop: () => void
-}
-

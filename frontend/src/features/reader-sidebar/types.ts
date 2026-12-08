@@ -1,16 +1,6 @@
-import type {
-  BookSummary,
-  HighlightItem,
-  BookmarkItem,
-  FullTextSearchResponse,
-  FullTextChapterHit,
-  ReaderTypography,
-  ExportMarkdownResponse,
-  SyncLifeOsResponse,
-} from '../../shared/types'
+import type { BookSummary, HighlightItem, BookmarkItem, FullTextSearchResponse, ReaderTypography } from '../../shared/types'
 
 export type SidebarDrawerTab = 'toc' | 'search' | 'notes' | 'bookmarks' | 'highlights'
-export type SidebarTab = SidebarDrawerTab
 
 export interface TocItem {
   id: string
@@ -18,25 +8,6 @@ export interface TocItem {
   title: string
   wordCount: number
   level?: number
-}
-
-export type NotesViewMode = 'list' | 'mindmap'
-
-export interface MindmapLeaf {
-  hl: HighlightItem
-  hy: number
-}
-
-export interface MindmapNode {
-  ch: TocItem
-  cy: number
-  leaves: MindmapLeaf[]
-}
-
-export interface MindmapLayout {
-  nodes: MindmapNode[]
-  totalHeight: number
-  rootY: number
 }
 
 export interface SidebarDrawerProps {
@@ -47,7 +18,7 @@ export interface SidebarDrawerProps {
   dockSide?: 'left' | 'right' | 'none'
   onToggleDockSide?: (side: 'left' | 'right' | 'none') => void
   theme?: ReaderTypography['theme']
-  activeTab: 'toc' | 'search' | 'notes' | 'bookmarks' | 'highlights'
+  activeTab: SidebarDrawerTab
   onTabChange: (tab: 'toc' | 'search' | 'notes' | 'bookmarks') => void
   onClose: () => void
   book: BookSummary
@@ -56,22 +27,9 @@ export interface SidebarDrawerProps {
   highlights: HighlightItem[]
   bookmarks: BookmarkItem[]
   initialSearchQuery?: string
-  onSelectChapter: (
-    chapterIndex: number,
-    paragraphIndex?: number,
-    keyword?: string
-  ) => void
+  onSelectChapter: (chapterIndex: number, paragraphIndex?: number, keyword?: string) => void
   onDeleteHighlight: (id: string) => void
   onDeleteBookmark: (id: string) => void
 }
 
-export type {
-  BookSummary,
-  HighlightItem,
-  BookmarkItem,
-  FullTextSearchResponse,
-  FullTextChapterHit,
-  ReaderTypography,
-  ExportMarkdownResponse,
-  SyncLifeOsResponse,
-}
+export type { BookSummary, HighlightItem, BookmarkItem, FullTextSearchResponse, ReaderTypography }

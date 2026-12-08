@@ -1,21 +1,17 @@
 import React from 'react'
-import type {
-  PageSliceItem,
-  ReaderTypography,
-  HighlightItem,
-  BookChapter,
-  BookSummary,
-} from '../types'
+import { Headphones, MessageSquareText } from 'lucide-react'
+import type { PageSliceItem, HighlightItem, BookChapter, ParagraphSemanticStyle } from '../types'
 import {
-  parsePdfPageMarker,
-  parseBookImageMarker,
-  parseTableMarker,
-  parsePoetryMarker,
-  parseBlockquoteMarker,
+  parsePdfPageMarker, parseBookImageMarker, parseTableMarker, parsePoetryMarker, parseBlockquoteMarker,
+  parseFootnoteDefinition, isRefDividerParagraph, classifyParagraphTypography, getParagraphClassName, filterHighlightsForParagraph,
 } from '../helpers'
+import { useReaderRenderContext } from '../context/ReaderRenderContext'
 import { PdfPageFigure, BookImageFigure } from './ParagraphMarkerFigures'
 import { TableFigure, PoetryFigure, BlockquoteFigure } from './PublicationFigures'
-import { ParagraphTextContent } from './ParagraphTextContent'
+import { ParagraphHighlightedSpans } from './ParagraphHighlightedSpans'
+import { BilingualMarkdownRenderer } from './BilingualMarkdownRenderer'
+import { isNonSpokenMarkerParagraph } from '../../audio-tts'
+import { useTtsStore } from '../../../stores/ttsStore'
 
 interface ParagraphRendererProps {
   item: number | PageSliceItem
@@ -23,48 +19,12 @@ interface ParagraphRendererProps {
   targetParas: string[]
   targetChapterObj: BookChapter
   targetChHighlights: HighlightItem[]
-  typography: ReaderTypography
-  book: BookSummary
-  chapterIndex: number
-  totalPdfPages: number
-  pdfMode: string
-  referenceDividerIdx: number
-  isCurrentChapterReference: boolean
-  highlightKeyword: string
-  isListeningMode: boolean
-  ttsActivePara: number | null
-  flashedParaIndex: number | null
-  focusedPara: { chapterIndex: number; paragraphIndex: number } | null
-  bilingualMap: Record<number, string>
-  touchStartRef: React.MutableRefObject<{ x: number; y: number; time: number } | null>
-  paragraphRefs: React.MutableRefObject<Record<number, HTMLDivElement | null>>
-  onOpenCitationMarker: (rawMarker: string, sourceParaIdx: number, sourceChapterIdx?: number) => void
-  onJumpBackFromFootnoteDef: (key: string) => void
-  onStartTtsAtParagraph: (chIdx: number, pIdx: number) => void
-  onSelectHighlightForNote: (
-    hl: HighlightItem,
-    pIdx: number,
-    anchorRect?: import('../../reader-controls/types').SelectionAnchorRect | null
-  ) => void
-  onTextMouseUp: (pIdx: number, chIdx: number) => void
-  onOpenLightbox: (url: string, title: string, pageNum?: number) => void
-  onSwitchPdfMode: (mode: 'hybrid' | 'page_canvas' | 'text_only') => void
-  onSelectPdfCanvasPage: (pageNum: number) => void
-  onOpenEntityWiki?: (
-    term: string,
-    anchorRect?: import('../../reader-controls/types').SelectionAnchorRect | null
-  ) => void
 }
 
 export const ParagraphRenderer: React.FC<ParagraphRendererProps> = ({
-  item, targetChIdx, targetParas, targetChapterObj, targetChHighlights, typography,
-  book, chapterIndex, totalPdfPages, pdfMode, referenceDividerIdx,
-  isCurrentChapterReference, highlightKeyword, isListeningMode, ttsActivePara,
-  flashedParaIndex, focusedPara, bilingualMap, touchStartRef, paragraphRefs,
-  onOpenCitationMarker, onJumpBackFromFootnoteDef, onStartTtsAtParagraph,
-  onSelectHighlightForNote, onTextMouseUp, onOpenLightbox, onSwitchPdfMode,
-  onSelectPdfCanvasPage, onOpenEntityWiki,
+  item, targetChIdx, targetParas, targetChapterObj, targetChHighlights,
 }) => {
+  const ctx = useReaderRenderContext()
   const pIdx = typeof item === 'number' ? item : item.pIdx
   const sliceStart = typeof item === 'number' ? undefined : item.sliceStart
   const sliceEnd = typeof item === 'number' ? undefined : item.sliceEnd
@@ -73,6 +33,15 @@ export const ParagraphRenderer: React.FC<ParagraphRendererProps> = ({
     ? `c-${targetChIdx}-p-${pIdx}`
     : `c-${targetChIdx}-p-${pIdx}-${sliceStart ?? 0}-${sliceEnd ?? 'end'}`
 
+  const isTtsActive = useTtsStore((s) => {
+    const a = s.audioStatus
+    const engaged = Boolean(a.active && (a.playing || a.loading || a.paused) && (!a.bookId || a.bookId === ctx.book.id))
+    const curCh = a.chapterIndex ?? ctx.focusedPara?.chapterIndex ?? ctx.chapterIndex
+    const curPara = a.paragraphIndex ?? ctx.ttsActivePara
+    return Boolean(engaged && targetChIdx === curCh && curPara === pIdx)
+  })
+  const activeSentence = useTtsStore((s) => (isTtsActive ? s.activeSentence : ''))
+
   const para = targetParas[pIdx]
   if (para === undefined) return null
 
@@ -80,15 +49,10 @@ export const ParagraphRenderer: React.FC<ParagraphRendererProps> = ({
   if (pdfPageNum !== null) {
     return (
       <PdfPageFigure
-        book={book}
-        pdfPageNum={pdfPageNum}
-        totalPdfPages={totalPdfPages}
-        pdfMode={pdfMode}
-        itemKey={itemKey}
-        pIdx={pIdx}
-        onSwitchPdfMode={onSwitchPdfMode}
-        onSelectPdfCanvasPage={onSelectPdfCanvasPage}
-        onOpenLightbox={onOpenLightbox}
+        book={ctx.book} pdfPageNum={pdfPageNum} totalPdfPages={ctx.totalPdfPages}
+        pdfMode={ctx.pdfMode} itemKey={itemKey} pIdx={pIdx}
+        onSwitchPdfMode={ctx.onSwitchPdfMode} onSelectPdfCanvasPage={ctx.onSelectPdfCanvasPage}
+        onOpenLightbox={ctx.onOpenLightbox}
       />
     )
   }
@@ -97,63 +61,138 @@ export const ParagraphRenderer: React.FC<ParagraphRendererProps> = ({
   if (bookImageUrl) {
     return (
       <BookImageFigure
-        book={book}
-        targetChapterObj={targetChapterObj}
-        bookImageUrl={bookImageUrl}
-        nextCap={targetParas[pIdx + 1] || ''}
-        itemKey={itemKey}
-        pIdx={pIdx}
-        onOpenLightbox={onOpenLightbox}
+        book={ctx.book} targetChapterObj={targetChapterObj} bookImageUrl={bookImageUrl}
+        nextCap={targetParas[pIdx + 1] || ''} itemKey={itemKey} pIdx={pIdx} onOpenLightbox={ctx.onOpenLightbox}
       />
     )
   }
 
-  // 出版物特殊排版标记解析 (表格、居中诗歌、独立引用块)
   const tableData = parseTableMarker(para)
-  if (tableData) {
-    return <TableFigure data={tableData} itemKey={itemKey} pIdx={pIdx} />
-  }
-
+  if (tableData) return <TableFigure data={tableData} itemKey={itemKey} pIdx={pIdx} />
   const poetryData = parsePoetryMarker(para)
-  if (poetryData) {
-    return <PoetryFigure data={poetryData} itemKey={itemKey} pIdx={pIdx} />
+  if (poetryData) return <PoetryFigure data={poetryData} itemKey={itemKey} pIdx={pIdx} />
+  const quoteData = parseBlockquoteMarker(para)
+  if (quoteData) return <BlockquoteFigure data={quoteData} itemKey={itemKey} pIdx={pIdx} />
+
+  const fnDef = parseFootnoteDefinition(para)
+  const isRefDivider = isRefDividerParagraph(para)
+  const isAfterRefDivider = targetChIdx === ctx.chapterIndex && ctx.referenceDividerIdx >= 0 && pIdx > ctx.referenceDividerIdx
+  const isSmallPrintRef = Boolean(fnDef) || ctx.isCurrentChapterReference || isAfterRefDivider
+  const semantic = !fnDef && !isRefDivider && !isSmallPrintRef
+    ? classifyParagraphTypography(para, targetParas[pIdx + 1])
+    : { style: 'normal' as ParagraphSemanticStyle, cleanText: para }
+
+  if (semantic.style === 'divider') {
+    return <div key={itemKey} data-para-index={pIdx} className="my-6 flex items-center justify-center opacity-35 select-none tracking-[0.6em] text-xs">***</div>
+  }
+  if (semantic.style === 'code_block') {
+    return (
+      <pre key={itemKey} data-para-index={pIdx} className="my-4 p-3.5 rounded-xl bg-slate-900/90 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
+        <code>{semantic.cleanText}</code>
+      </pre>
+    )
   }
 
-  const blockquoteData = parseBlockquoteMarker(para)
-  if (blockquoteData) {
-    return <BlockquoteFigure data={blockquoteData} itemKey={itemKey} pIdx={pIdx} />
-  }
+  const rawText = fnDef ? fnDef.body : semantic.cleanText || para
+  const isExplicitDropCap = rawText.startsWith('[[DROPCAP]]')
+  const fullDisplayPara = isExplicitDropCap ? rawText.slice(11).trimStart() : rawText
+  const isSliced = sliceStart !== undefined || sliceEnd !== undefined
+  const isFinalSlice = !isSliced || (sliceEnd ?? fullDisplayPara.length) >= fullDisplayPara.length
+  const displayPara = isSliced ? fullDisplayPara.slice(sliceStart ?? 0, sliceEnd ?? fullDisplayPara.length) : fullDisplayPara
+
+  const paraHighlights = filterHighlightsForParagraph(targetChHighlights, pIdx, para, targetParas)
+  const notesWithContent = paraHighlights.filter((h) => h.note?.trim())
+  const isSearchFlashed = targetChIdx === ctx.chapterIndex && ctx.flashedParaIndex === pIdx
+  const isParaFocused = ctx.isListeningMode && ctx.focusedPara?.chapterIndex === targetChIdx && ctx.focusedPara?.paragraphIndex === pIdx
+  const isFirstBody = pIdx === 0 || (pIdx === 1 && /^#/.test(targetParas[0] || ''))
+  const isDropCap = (Boolean(ctx.typography.dropCap) && isFirstBody && semantic.style === 'normal' && !isContinuation) || isExplicitDropCap
+  const paraClass = getParagraphClassName(semantic.style, isRefDivider, isSmallPrintRef, !isDropCap && ctx.typography.firstLineIndent !== false && !isContinuation, isDropCap)
+  const hasBilingual = Boolean(ctx.typography.bilingualMode && targetChIdx === ctx.chapterIndex && ctx.bilingualMap[pIdx])
 
   return (
-    <ParagraphTextContent
-      itemKey={itemKey}
-      targetChIdx={targetChIdx}
-      pIdx={pIdx}
-      sliceStart={sliceStart}
-      sliceEnd={sliceEnd}
-      isContinuation={isContinuation}
-      para={para}
-      targetParas={targetParas}
-      targetChHighlights={targetChHighlights}
-      typography={typography}
-      book={book}
-      chapterIndex={chapterIndex}
-      referenceDividerIdx={referenceDividerIdx}
-      isCurrentChapterReference={isCurrentChapterReference}
-      highlightKeyword={highlightKeyword}
-      isListeningMode={isListeningMode}
-      ttsActivePara={ttsActivePara}
-      flashedParaIndex={flashedParaIndex}
-      focusedPara={focusedPara}
-      bilingualMap={bilingualMap}
-      touchStartRef={touchStartRef}
-      paragraphRefs={paragraphRefs}
-      onOpenCitationMarker={onOpenCitationMarker}
-      onJumpBackFromFootnoteDef={onJumpBackFromFootnoteDef}
-      onStartTtsAtParagraph={onStartTtsAtParagraph}
-      onSelectHighlightForNote={onSelectHighlightForNote}
-      onTextMouseUp={onTextMouseUp}
-      onOpenEntityWiki={onOpenEntityWiki}
-    />
+    <div
+      key={itemKey}
+      tabIndex={-1}
+      data-para-index={pIdx}
+      data-chapter-index={targetChIdx}
+      data-slice-start={sliceStart ?? 0}
+      ref={(el) => { if (!isContinuation && targetChIdx === ctx.chapterIndex) ctx.paragraphRefs.current[pIdx] = el }}
+      onMouseUp={() => ctx.onTextMouseUp(pIdx, targetChIdx)}
+      onTouchEnd={() => ctx.onTextMouseUp(pIdx, targetChIdx)}
+      className={`group/para outline-none break-inside-avoid rounded-xl transition-colors duration-300 ${isFinalSlice ? 'mb-3' : 'mb-0'} select-text ${
+        isSearchFlashed
+          ? 'bg-amber-400/18 ring-2 ring-amber-400/75 px-2.5 -mx-2.5'
+          : isParaFocused
+          ? 'bg-emerald-500/8 ring-1 ring-emerald-500/30 px-2.5 -mx-2.5'
+          : isSmallPrintRef
+          ? 'pl-3.5 py-1.5 border-l-2 border-current/20 bg-current/[0.02] rounded-r-xl'
+          : hasBilingual ? '' : 'reader-para-contain'
+      }`}
+    >
+      <p className={paraClass} style={{ lineHeight: semantic.style.startsWith('heading_') ? undefined : ctx.typography.lineHeight }}>
+        {fnDef && !isContinuation && (
+          <button
+            type="button"
+            data-no-hud-toggle="true"
+            onClick={(e) => { e.stopPropagation(); ctx.onJumpBackFromFootnoteDef(fnDef.key) }}
+            className="reader-ui-badge indent-0 inline-flex items-center gap-1 mr-2 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-300 hover:bg-blue-600 hover:text-white text-[0.85em] font-mono font-bold select-none"
+          >
+            {fnDef.badge} ↩原文
+          </button>
+        )}
+
+        <ParagraphHighlightedSpans
+          displayPara={displayPara}
+          paraHighlights={paraHighlights}
+          itemKey={itemKey}
+          pIdx={pIdx}
+          sliceStart={sliceStart}
+          highlightKeyword={ctx.highlightKeyword}
+          hasFnDef={Boolean(fnDef)}
+          isCurrentChapterReference={ctx.isCurrentChapterReference}
+          activeSentenceSnippet={activeSentence}
+          isTtsActive={isTtsActive}
+          touchStartRef={ctx.touchStartRef}
+          onOpenCitationMarker={(rawMarker, sourceParaIdx) => ctx.onOpenCitationMarker(rawMarker, sourceParaIdx, targetChIdx)}
+          onSelectHighlightForNote={ctx.onSelectHighlightForNote}
+        />
+
+        {isFinalSlice && !isRefDivider && !isNonSpokenMarkerParagraph(para) && (
+          <button
+            type="button"
+            data-no-hud-toggle="true"
+            onClick={(e) => { e.stopPropagation(); ctx.onStartTtsAtParagraph(targetChIdx, pIdx) }}
+            title="从此段开始听书"
+            className={`reader-ui-badge indent-0 ml-1.5 inline-flex items-center justify-center w-5 h-5 rounded-full align-middle transition-opacity select-none ${
+              isTtsActive ? 'bg-amber-500/20 text-amber-500 opacity-100' : 'opacity-0 group-hover/para:opacity-70 hover:!opacity-100 hover:bg-current/10'
+            }`}
+          >
+            <Headphones className="w-3 h-3" />
+          </button>
+        )}
+      </p>
+
+      {isFinalSlice && notesWithContent.length > 0 && (
+        <div data-no-hud-toggle="true" className="mt-1.5 space-y-1">
+          {notesWithContent.map((hl) => (
+            <button
+              key={hl.id}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                const r = e.currentTarget.getBoundingClientRect()
+                ctx.onSelectHighlightForNote(hl, pIdx, { top: r.top, left: r.left, bottom: r.bottom, width: r.width })
+              }}
+              className="w-full text-left flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs font-sans opacity-90 hover:opacity-100"
+            >
+              <MessageSquareText className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+              <span className="line-clamp-2">{hl.note}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {hasBilingual && <BilingualMarkdownRenderer bilingualText={ctx.bilingualMap[pIdx]} />}
+    </div>
   )
 }

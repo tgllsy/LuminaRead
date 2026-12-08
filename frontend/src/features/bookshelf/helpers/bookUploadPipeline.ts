@@ -1,5 +1,5 @@
 import type { BookSummary } from '../types'
-import { bookshelfApi } from '../api'
+import { bookshelfApi } from '../api/bookshelfApi'
 
 export interface UploadPipelineOptions {
   files: File[]

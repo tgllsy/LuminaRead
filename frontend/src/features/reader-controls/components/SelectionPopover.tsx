@@ -1,230 +1,129 @@
-import React from 'react'
-import { X } from 'lucide-react'
-import type { SelectionPopoverProps } from '../types'
-import {
-  useSelectionPopoverPosition,
-  useSelectionHighlightState,
-} from '../hooks'
-import { getSurfaceClass, getPillButtonClass } from '../helpers'
-import { HighlightColorPicker } from './HighlightColorPicker'
-import { SelectionActionPills } from './SelectionActionPills'
-import { SelectionNoteEditor } from './SelectionNoteEditor'
-import { MobileSelectionBar } from './MobileSelectionBar'
+import React, { useState, useEffect } from 'react'
+import { Copy, Check, Sparkles, Languages, Search, StickyNote, Trash2, Headphones, X } from 'lucide-react'
+import type { SelectionPopoverProps, HighlightItem } from '../types'
+import { HIGHLIGHT_COLORS, HIGHLIGHT_STYLES } from '../constants'
+import { getSurfaceClass } from '../helpers'
 
 export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
-  selectedText,
-  paragraphIndex,
-  existingHighlight,
-  openNoteEditorInitially = false,
-  anchorRect,
-  theme = 'light',
-  onClose,
-  onCreateOrUpdateHighlight,
-  onDeleteHighlight,
-  onAskAICopilot,
-  onSearchInBook,
-  onGeneratePoster,
-  onStartTTSFromParagraph,
+  selectedText, paragraphIndex, existingHighlight, openNoteEditorInitially = false,
+  anchorRect, theme = 'parchment', onClose, onCreateOrUpdateHighlight, onDeleteHighlight,
+  onAskAICopilot, onSearchInBook, onStartTTSFromParagraph,
 }) => {
+  const [color, setColor] = useState<HighlightItem['color']>(existingHighlight?.color || 'yellow')
+  const [styleType, setStyleType] = useState<HighlightItem['style_type']>(existingHighlight?.style_type || 'marker')
+  const [note, setNote] = useState(existingHighlight?.note || '')
+  const [showNote, setShowNote] = useState(openNoteEditorInitially)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   const isDark = theme === 'dark'
+  const btnCls = isDark ? 'hover:bg-slate-700/80 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
 
-  const {
-    color,
-    setColor,
-    styleType,
-    setStyleType,
-    showNoteInput,
-    setShowNoteInput,
-    note,
-    setNote,
-    copied,
-    handleCopy,
-  } = useSelectionHighlightState(
-    existingHighlight,
-    openNoteEditorInitially,
-    selectedText
-  )
-
-  const { desktopFloatingStyle, floatingStyle, isMobile } = useSelectionPopoverPosition(
-    anchorRect,
-    selectedText,
-    openNoteEditorInitially,
-    showNoteInput,
-    paragraphIndex
-  )
-
-  if (!selectedText) return null
-
-  const surfaceClass = getSurfaceClass(isDark)
-  const pillBtnClass = getPillButtonClass(isDark)
-
-  const handleColorSelect = (newColor: typeof color) => {
-    setColor(newColor)
-    onCreateOrUpdateHighlight({
-      color: newColor,
-      style_type: styleType,
-      note,
-    })
-    if (typeof window !== 'undefined') {
-      window.getSelection()?.removeAllRanges()
-    }
+  const saveHighlight = (c = color, st = styleType, n = note) => {
+    onCreateOrUpdateHighlight({ color: c, style_type: st, note: n })
   }
 
-  const handleStyleSelect = (newStyle: typeof styleType) => {
-    setStyleType(newStyle)
-    onCreateOrUpdateHighlight({
-      color,
-      style_type: newStyle,
-      note,
-    })
-    if (typeof window !== 'undefined') {
-      window.getSelection()?.removeAllRanges()
-    }
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(selectedText).catch(() => {})
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1200)
   }
 
-  const handleSaveNote = () => {
-    onCreateOrUpdateHighlight({
-      color,
-      style_type: styleType,
-      note,
-    })
-    setShowNoteInput(false)
-    if (typeof window !== 'undefined') {
-      window.getSelection()?.removeAllRanges()
-    }
-  }
-
-  // Mobile Viewport (< 768px): Render compact mobile selection bar directly under the paragraph
-  if (isMobile) {
-    return (
-      <MobileSelectionBar
-        selectedText={selectedText}
-        paragraphIndex={paragraphIndex}
-        existingHighlight={existingHighlight}
-        color={color}
-        styleType={styleType}
-        note={note}
-        showNoteInput={showNoteInput}
-        copied={copied}
-        isDark={isDark}
-        floatingStyle={floatingStyle}
-        onClose={onClose}
-        onSelectColor={handleColorSelect}
-        onSelectStyle={handleStyleSelect}
-        setShowNoteInput={setShowNoteInput}
-        setNote={setNote}
-        onSaveNote={handleSaveNote}
-        handleCopy={handleCopy}
-        onAskAICopilot={onAskAICopilot}
-        onSearchInBook={onSearchInBook}
-        onGeneratePoster={onGeneratePoster}
-        onStartTTSFromParagraph={onStartTTSFromParagraph}
-        onDeleteHighlight={onDeleteHighlight}
-      />
-    )
-  }
+  // Position near selection on desktop, docked bottom on small viewports
+  const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 640 && anchorRect
+  const style: React.CSSProperties = isDesktop && anchorRect
+    ? {
+        position: 'fixed',
+        top: Math.max(12, anchorRect.top > 180 ? anchorRect.top - 10 : anchorRect.bottom + 10),
+        left: Math.min(window.innerWidth - 340, Math.max(12, anchorRect.left + anchorRect.width / 2 - 165)),
+        transform: anchorRect.top > 180 ? 'translateY(-100%)' : undefined,
+        width: 330,
+      }
+    : {}
 
   return (
     <div
-      data-no-hud-toggle="true"
-      onClick={(e) => e.stopPropagation()}
-      onMouseUp={(e) => e.stopPropagation()}
-      onTouchEnd={(e) => e.stopPropagation()}
-      style={desktopFloatingStyle}
-      className={`z-[60] max-h-[82dvh] overflow-y-auto rounded-3xl backdrop-blur-md p-4 border space-y-3 animate-in fade-in duration-150 ${surfaceClass}`}
+      style={style}
+      className={`${isDesktop ? '' : 'fixed inset-x-3 bottom-4'} z-[130] rounded-2xl border shadow-2xl p-3 space-y-2.5 text-xs ${getSurfaceClass(theme)}`}
+      onMouseDown={(e) => e.stopPropagation()}
     >
-      {/* Top Preview & Close */}
-      <div
-        className={`flex items-start justify-between gap-3 border-b pb-2.5 ${
-          isDark ? 'border-white/8' : 'border-slate-100'
-        }`}
-      >
-        <div className="min-w-0 flex-1">
-          <span className="text-[11px] font-semibold text-[#1b88ee]">
-            {existingHighlight ? '已划线笔记' : '划词菜单'}
-          </span>
-          <p
-            className={`text-xs line-clamp-1 font-serif mt-0.5 ${
-              isDark ? 'text-slate-300' : 'text-slate-600'
-            }`}
-          >
-            “{selectedText}”
-          </p>
+      {/* Colors & Styles */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          {HIGHLIGHT_COLORS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              title={c.label}
+              onClick={() => { setColor(c.id); saveHighlight(c.id, styleType, note) }}
+              className={`w-6 h-6 rounded-full ${c.dot} transition-transform ${color === c.id ? 'scale-110 ring-2 ring-[#1b88ee] ring-offset-1' : 'opacity-80 hover:opacity-100'}`}
+            />
+          ))}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className={`p-1 rounded-full transition-colors ${
-            isDark
-              ? 'text-slate-400 hover:text-white hover:bg-white/10'
-              : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {HIGHLIGHT_STYLES.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => { setStyleType(st.id); saveHighlight(color, st.id, note) }}
+              className={`px-2 py-1 rounded-md text-[11px] ${styleType === st.id ? 'bg-[#1b88ee] text-white' : btnCls}`}
+            >
+              {st.label}
+            </button>
+          ))}
+          <button type="button" onClick={onClose} className={`p-1 rounded-md ${btnCls}`}><X className="w-3.5 h-3.5" /></button>
+        </div>
       </div>
 
-      {/* Existing Note Display Banner */}
-      {existingHighlight?.note && (
-        <div
-          onClick={() => setShowNoteInput(true)}
-          className={`p-2.5 rounded-2xl text-xs cursor-pointer flex items-start justify-between gap-2 ${
-            isDark
-              ? 'bg-amber-500/15 border border-amber-400/30 text-amber-200'
-              : 'bg-amber-50 border border-amber-200/80 text-slate-700'
-          }`}
-        >
-          <div className="leading-relaxed">
-            <span className="font-bold text-amber-600 dark:text-amber-300">
-              💡 想法：
-            </span>
-            <span>{existingHighlight.note}</span>
+      {/* Action Pills */}
+      <div className="flex flex-wrap items-center gap-1">
+        <button type="button" onClick={() => setShowNote((v) => !v)} className={`px-2 py-1.5 rounded-lg flex items-center gap-1 ${showNote ? 'bg-[#1b88ee] text-white' : btnCls}`}>
+          <StickyNote className="w-3.5 h-3.5" />想法
+        </button>
+        <button type="button" onClick={() => onAskAICopilot(selectedText, 'explain')} className={`px-2 py-1.5 rounded-lg flex items-center gap-1 ${btnCls}`}>
+          <Sparkles className="w-3.5 h-3.5 text-amber-500" />AI 解读
+        </button>
+        <button type="button" onClick={() => onAskAICopilot(selectedText, 'bilingual')} className={`px-2 py-1.5 rounded-lg flex items-center gap-1 ${btnCls}`}>
+          <Languages className="w-3.5 h-3.5 text-sky-500" />翻译
+        </button>
+        <button type="button" onClick={() => onSearchInBook(selectedText)} className={`px-2 py-1.5 rounded-lg flex items-center gap-1 ${btnCls}`}>
+          <Search className="w-3.5 h-3.5" />书内搜
+        </button>
+        {onStartTTSFromParagraph && (
+          <button type="button" onClick={() => { onStartTTSFromParagraph(paragraphIndex); onClose() }} className={`px-2 py-1.5 rounded-lg flex items-center gap-1 ${btnCls}`}>
+            <Headphones className="w-3.5 h-3.5" />从此朗读
+          </button>
+        )}
+        <button type="button" onClick={handleCopy} className={`px-2 py-1.5 rounded-lg flex items-center gap-1 ${btnCls}`}>
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}{copied ? '已复制' : '复制'}
+        </button>
+        {existingHighlight && onDeleteHighlight && (
+          <button type="button" onClick={() => { onDeleteHighlight(existingHighlight.id); onClose() }} className="px-2 py-1.5 rounded-lg flex items-center gap-1 text-rose-500 hover:bg-rose-500/10">
+            <Trash2 className="w-3.5 h-3.5" />删除
+          </button>
+        )}
+      </div>
+
+      {/* Inline Note Input */}
+      {showNote && (
+        <div className="space-y-2 pt-1 border-t border-slate-500/15">
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={3}
+            placeholder="写下你的想法或批注..."
+            className={`w-full rounded-xl border p-2 text-xs outline-none resize-none ${isDark ? 'bg-slate-900 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+          />
+          <div className="flex justify-end gap-1.5">
+            <button type="button" onClick={() => setShowNote(false)} className={`px-3 py-1.5 rounded-lg ${btnCls}`}>取消</button>
+            <button type="button" onClick={() => { saveHighlight(color, styleType, note); onClose() }} className="px-3 py-1.5 rounded-lg bg-[#1b88ee] text-white font-medium">保存批注</button>
           </div>
-          {!showNoteInput && (
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-200 shrink-0">
-              编辑
-            </span>
-          )}
         </div>
-      )}
-
-      {/* 5 Colors + 3 Line Styles */}
-      <HighlightColorPicker
-        color={color}
-        styleType={styleType}
-        isDark={isDark}
-        onSelectColor={handleColorSelect}
-        onSelectStyle={handleStyleSelect}
-      />
-
-      {/* Unified Action Pills Row */}
-      <SelectionActionPills
-        selectedText={selectedText}
-        paragraphIndex={paragraphIndex}
-        note={note}
-        showNoteInput={showNoteInput}
-        setShowNoteInput={setShowNoteInput}
-        copied={copied}
-        existingHighlight={existingHighlight}
-        pillBtnClass={pillBtnClass}
-        onStartTTSFromParagraph={onStartTTSFromParagraph}
-        onAskAICopilot={onAskAICopilot}
-        onSearchInBook={onSearchInBook}
-        onGeneratePoster={onGeneratePoster}
-        handleCopy={handleCopy}
-        onDeleteHighlight={onDeleteHighlight}
-      />
-
-      {/* Thought / Note Editor */}
-      {showNoteInput && (
-        <SelectionNoteEditor
-          note={note}
-          setNote={setNote}
-          isDark={isDark}
-          pillBtnClass={pillBtnClass}
-          onClose={() => setShowNoteInput(false)}
-          onSave={handleSaveNote}
-        />
       )}
     </div>
   )

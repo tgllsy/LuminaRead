@@ -1,45 +1,7 @@
 import type { BookSummary, ReaderTypography } from '../../shared/types'
 
-export type CopilotLayoutMode = 'studio' | 'modal' | 'dock-right' | 'dock-left'
-
-export type CognitiveMode = 'socratic' | 'causal_graph' | 'intertextual'
-
-export type CopilotMode =
-  | 'spoiler_free_recap'
-  | 'book_rag'
-  | 'explain'
-  | 'example'
-  | 'socratic'
-  | 'bilingual'
-  | 'intertextual'
-  | 'custom'
-
-export type CopilotChatMode =
-  | 'book_rag'
-  | 'explain'
-  | 'example'
-  | 'socratic'
-  | 'bilingual'
-  | 'intertextual'
-  | 'custom'
-
-export interface SemanticNode {
-  id: string
-  label: string
-  category?: 'mechanism' | 'entity' | 'concept'
-}
-
-export interface IntertextualBookComparison {
-  relatedBookTitle: string
-  relatedAuthor: string
-  chapterContext: string
-  quote: string
-  dimension: string
-  currentBookView: string
-  relatedBookView: string
-  currentBookPerspective?: string
-  relatedBookPerspective?: string
-}
+export type CopilotChatMode = 'book_rag' | 'explain' | 'example' | 'socratic' | 'bilingual' | 'intertextual' | 'custom'
+export type CopilotMode = 'spoiler_free_recap' | CopilotChatMode
 
 export interface CharacterNode {
   id: string
@@ -73,15 +35,14 @@ export interface SpoilerFreeRecapData {
   hidden_chapters_count: number
   spoiler_lock_badge: string
   recap_points: RecapPoint[]
-  character_graph: {
-    nodes: CharacterNode[]
-    edges: CharacterEdge[]
-  }
+  character_graph: { nodes: CharacterNode[]; edges: CharacterEdge[] }
 }
 
-export interface ChatHistoryItem {
-  role: 'user' | 'assistant'
-  content: string
+export interface CopilotCitation {
+  chapter_index: number
+  chapter_title: string
+  paragraph_index: number
+  snippet: string
 }
 
 export interface ChatMessage {
@@ -89,16 +50,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   title?: string
-  mode?: CopilotChatMode
   follow_ups?: string[]
-  citations?: Array<{
-    chapter_index: number
-    chapter_title: string
-    paragraph_index: number
-    snippet: string
-  }>
-  timestamp: number
-  selectedText?: string
+  citations?: CopilotCitation[]
   isError?: boolean
 }
 
@@ -111,36 +64,22 @@ export interface CopilotQueryPayload {
   paragraph_index?: number
   selected_text?: string
   question?: string
-  skip_log?: boolean
-  force_new?: boolean
-  history?: ChatHistoryItem[]
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 
 export interface CopilotRecapPayload {
   mode: 'spoiler_free_recap'
   book_id: string
+  book_title?: string
   current_chapter_index: number
-  current_percentage?: number
+  progress_percentage: number
 }
 
 export interface CopilotResponse {
-  title: string
+  title?: string
   content: string
-  follow_ups: string[]
-  conversation_id?: string | null
-  engine?: string
-  isError?: boolean
-  citations?: Array<{
-    chapter_index: number
-    chapter_title: string
-    paragraph_index: number
-    snippet: string
-  }>
-}
-
-export interface CopilotPromptPreset {
-  id: CopilotChatMode
-  label: string
+  follow_ups?: string[]
+  citations?: CopilotCitation[]
 }
 
 export interface AICopilotModalProps {
@@ -149,18 +88,12 @@ export interface AICopilotModalProps {
   book: BookSummary
   currentChapterIndex: number
   currentChapterTitle: string
-  chapterExcerpt?: string
   chapterText?: string
+  chapterExcerpt?: string
   theme?: ReaderTypography['theme']
-  initialMode?:
-    | 'spoiler_free_recap'
-    | 'explain'
-    | 'example'
-    | 'socratic'
-    | 'bilingual'
-    | 'intertextual'
+  initialMode?: CopilotMode
   selectedText?: string
   paragraphIndex?: number
-  onSaveInsightAsNote: (text: string, noteContent: string) => void
+  onSaveInsightAsNote?: (text: string, noteContent: string) => Promise<void>
   onJumpToCitation?: (chapterIndex: number, paragraphIndex: number) => void
 }

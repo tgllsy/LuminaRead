@@ -1,25 +1,12 @@
-import { computeActiveSentence, isNonSpokenMarkerParagraph, computeSentenceProgress } from '../helpers'
-import { resolveSentenceVoice } from './dialogueSpeaker'
+import {
+  computeActiveSentence,
+  isNonSpokenMarkerParagraph,
+  computeSentenceProgress,
+  resolveSentenceVoice,
+  cleanTtsSpokenText,
+} from '../helpers'
 import { useTtsStore } from '../../../stores/ttsStore'
 import { stopAllRegisteredDeckAudios } from './gaplessAudioDeck'
-
-export interface AudioSessionHandlers {
-  sessionId: number
-  getSessionId: () => number
-  text: string
-  idx: number
-  totalParas: number
-  voiceToUse: string
-  estDur: number
-  initialSeekSec: number
-  ttsRate: number
-  onDurationChange: (dur: number) => void
-  onTimeUpdate: (cur: number, dur: number, ratio: number, snippet: string) => void
-  onEnded: () => void
-  onError: () => void
-  persistCheckpoint: (idx: number, snippet: string, cur: number, total: number, voice: string, rate: number) => void
-  lastCheckpointWriteRef: React.MutableRefObject<number>
-}
 
 export interface PlaybackDispatchParams {
   sessionId: number
@@ -36,263 +23,189 @@ export interface PlaybackDispatchParams {
   getOrCreateAudio: () => HTMLAudioElement
   setDurationSec: (dur: number) => void
   setCurrentTimeSec: (cur: number) => void
-  setParaProgress: (prog: number) => void
   setActiveSentenceSnippet: (snip: string) => void
-  setLastCacheStatus: (status: 'HIT' | 'MISS' | 'LOCAL') => void
   setTtsLoading: (loading: boolean) => void
   persistCheckpoint: (idx: number, snip: string, cur: number, total: number, voice: string, rate: number) => void
   lastCheckpointWriteRef: React.MutableRefObject<number>
   onNextParagraph: () => void
-  onPlaybackError?: () => void
-  speakFallback?: (text: string, sessionId: number) => void
+  onPlaybackError: () => void
   preloadStandbyDeck?: (url: string, rate: number) => void
 }
 
-export function bindAudioEventListeners(
-  audio: HTMLAudioElement,
-  handlers: AudioSessionHandlers
-): void {
-  const {
-    sessionId, getSessionId, text, idx, totalParas, voiceToUse, estDur,
-    initialSeekSec, ttsRate, onDurationChange, onTimeUpdate, onEnded, onError,
-    persistCheckpoint, lastCheckpointWriteRef,
-  } = handlers
+function speakWebSpeechFallback(
+  rawText: string,
+  ttsRate: number,
+  sessionId: number,
+  getSessionId: () => number,
+  onProgress: (snip: string) => void,
+  onDone: () => void,
+  onFail: () => void
+) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onFail()
+    return
+  }
+  const text = cleanTtsSpokenText(rawText)
+  if (!text) {
+    onDone()
+    return
+  }
+  try {
+    window.speechSynthesis.cancel()
+    const u = new SpeechSynthesisUtterance(text)
+    u.rate = Math.max(0.5, Math.min(2.0, ttsRate))
+    u.lang = /[\u4e00-\u9fa5]/.test(text) ? 'zh-CN' : 'en-US'
+    u.onboundary = (e) => {
+      if (sessionId !== getSessionId()) return
+      const ratio = Math.min(1, Math.max(0, (e.charIndex || 0) / Math.max(1, text.length)))
+      onProgress(computeActiveSentence(rawText, ratio))
+    }
+    u.onend = () => { if (sessionId === getSessionId()) onDone() }
+    u.onerror = () => { if (sessionId === getSessionId()) onFail() }
+    window.speechSynthesis.speak(u)
+  } catch {
+    onFail()
+  }
+}
 
+function bindAudioEvents(audio: HTMLAudioElement, p: PlaybackDispatchParams, estDur: number): void {
   let rafId: number | null = null
+  let lastProgressTick = 0
+  const stopRaf = () => { if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null } }
 
-  const stopRaf = () => {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId)
-      rafId = null
-    }
-  }
-
-  const tickHighFreq = () => {
-    if (sessionId !== getSessionId()) {
-      stopRaf()
-      return
-    }
-    if (!audio.paused && !audio.ended && Number.isFinite(audio.duration) && audio.duration > 0) {
-      const cur = audio.currentTime || 0
-      const dur = audio.duration
-      const ratio = Math.min(1, Math.max(0, cur / dur))
-      const { activeSentence, sentenceProgress } = computeSentenceProgress(text, ratio)
+  const tickKtv = (now: number) => {
+    if (p.sessionId !== p.getSessionId() || audio.paused || audio.ended) { stopRaf(); return }
+    if (now - lastProgressTick >= 66 && Number.isFinite(audio.duration) && audio.duration > 0) {
+      lastProgressTick = now
+      const ratio = Math.min(1, Math.max(0, (audio.currentTime || 0) / audio.duration))
+      const { activeSentence, sentenceProgress } = computeSentenceProgress(p.text, ratio)
       const store = useTtsStore.getState()
-      if (store.activeSentence !== activeSentence) {
-        store.setActiveSentence(activeSentence)
-      }
-      store.setSentenceProgress(sentenceProgress)
-      rafId = requestAnimationFrame(tickHighFreq)
-    } else {
-      stopRaf()
+      if (store.activeSentence !== activeSentence) store.setActiveSentence(activeSentence)
+      if (Math.abs(store.sentenceProgress - sentenceProgress) >= 0.015) store.setSentenceProgress(sentenceProgress)
     }
+    rafId = requestAnimationFrame(tickKtv)
   }
 
-  const flushCheckpointNow = () => {
-    if (sessionId !== getSessionId()) return
+  const flushCheckpoint = () => {
+    if (p.sessionId !== p.getSessionId()) return
     const cur = audio.currentTime || 0
     const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : estDur
-    const ratio = Math.min(1, Math.max(0, cur / Math.max(0.1, dur)))
-    const curSnip = computeActiveSentence(text, ratio)
-    lastCheckpointWriteRef.current = Date.now()
-    persistCheckpoint(idx, curSnip, cur, totalParas, voiceToUse, ttsRate)
+    const snip = computeActiveSentence(p.text, Math.min(1, Math.max(0, cur / Math.max(0.1, dur))))
+    p.lastCheckpointWriteRef.current = Date.now()
+    p.persistCheckpoint(p.idx, snip, cur, p.currentParas.length, p.voiceToUse, p.ttsRate)
   }
 
   const syncMediaSession = (playing: boolean) => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
     try {
       const st = useTtsStore.getState()
-      const bookTitle = st.audioStatus.bookTitle || st.checkpoint?.bookTitle || '阅境伴读'
-      const chapterTitle = st.audioStatus.chapterTitle || `第 ${idx + 1} 段`
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: chapterTitle,
-        artist: bookTitle,
-        album: 'LuminaRead · 阅境神经语音',
+        title: st.audioStatus.chapterTitle || `第 ${p.idx + 1} 段`,
+        artist: st.audioStatus.bookTitle || st.checkpoint?.bookTitle || '阅境伴读',
+        album: 'LuminaRead',
       })
       navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
       navigator.mediaSession.setActionHandler('play', () => {
-        if (sessionId === getSessionId()) { stopAllRegisteredDeckAudios(audio); audio.play().catch(() => {}) }
+        if (p.sessionId === p.getSessionId()) { stopAllRegisteredDeckAudios(audio); audio.play().catch(() => {}) }
       })
       navigator.mediaSession.setActionHandler('pause', () => {
-        if (sessionId === getSessionId()) { audio.pause(); flushCheckpointNow() }
+        if (p.sessionId === p.getSessionId()) { audio.pause(); flushCheckpoint() }
       })
-      navigator.mediaSession.setActionHandler('nexttrack', () => { if (sessionId === getSessionId()) onEnded() })
-    } catch {
-      // ignore unsupported MediaSession environments
-    }
+      navigator.mediaSession.setActionHandler('nexttrack', () => {
+        if (p.sessionId === p.getSessionId()) p.onNextParagraph()
+      })
+    } catch {}
   }
 
   audio.onplay = () => {
-    if (sessionId !== getSessionId()) return
+    if (p.sessionId !== p.getSessionId()) return
     syncMediaSession(true)
     stopRaf()
-    rafId = requestAnimationFrame(tickHighFreq)
+    rafId = requestAnimationFrame(tickKtv)
   }
-
-  audio.onpause = () => {
-    stopRaf()
-    syncMediaSession(false)
-    flushCheckpointNow()
-  }
-
+  audio.onpause = () => { stopRaf(); syncMediaSession(false); flushCheckpoint() }
   audio.onloadedmetadata = () => {
-    if (sessionId === getSessionId() && Number.isFinite(audio.duration) && audio.duration > 0) {
-      onDurationChange(audio.duration)
-      if (initialSeekSec > 0.5 && initialSeekSec < audio.duration - 0.5) {
-        audio.currentTime = initialSeekSec
-      }
-      stopRaf()
-      rafId = requestAnimationFrame(tickHighFreq)
-    }
+    if (p.sessionId !== p.getSessionId() || !Number.isFinite(audio.duration) || audio.duration <= 0) return
+    p.setDurationSec(audio.duration)
+    if (p.initialSeekSec > 0.5 && p.initialSeekSec < audio.duration - 0.5) audio.currentTime = p.initialSeekSec
+    stopRaf()
+    rafId = requestAnimationFrame(tickKtv)
   }
-
   audio.ontimeupdate = () => {
-    if (sessionId !== getSessionId()) return
+    if (p.sessionId !== p.getSessionId()) return
     const cur = audio.currentTime || 0
     const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : estDur
-    const ratio = Math.min(1, Math.max(0, cur / Math.max(0.1, dur)))
-    const curSnip = computeActiveSentence(text, ratio)
-    onTimeUpdate(cur, dur, ratio, curSnip)
-
-    const now = Date.now()
-    if (now - lastCheckpointWriteRef.current >= 1500) {
-      lastCheckpointWriteRef.current = now
-      persistCheckpoint(idx, curSnip, cur, totalParas, voiceToUse, ttsRate)
-    }
-
-    if (!rafId && !audio.paused && !audio.ended) {
-      rafId = requestAnimationFrame(tickHighFreq)
-    }
+    const snip = computeActiveSentence(p.text, Math.min(1, Math.max(0, cur / Math.max(0.1, dur))))
+    p.setCurrentTimeSec(cur)
+    p.setDurationSec(dur)
+    p.setActiveSentenceSnippet(snip)
+    if (Date.now() - p.lastCheckpointWriteRef.current >= 2000) flushCheckpoint()
+    if (!rafId && !audio.paused && !audio.ended) rafId = requestAnimationFrame(tickKtv)
   }
-
-  audio.onended = () => {
-    stopRaf()
-    if (sessionId === getSessionId()) onEnded()
-  }
-
+  audio.onended = () => { stopRaf(); if (p.sessionId === p.getSessionId()) p.onNextParagraph() }
   audio.onerror = () => {
     stopRaf()
-    flushCheckpointNow()
-    if (sessionId === getSessionId()) onError()
+    flushCheckpoint()
+    if (p.sessionId !== p.getSessionId()) return
+    p.setTtsLoading(false)
+    speakWebSpeechFallback(p.text, p.ttsRate, p.sessionId, p.getSessionId, p.setActiveSentenceSnippet, p.onNextParagraph, p.onPlaybackError)
   }
 }
 
 export async function dispatchAudioPlayback(p: PlaybackDispatchParams): Promise<void> {
   try {
-    // 1. Sliding prefetch and standby deck warm-up (use exact same voice resolution as speakParagraphAtIndex)
-    let prefetchCount = 0
-    let scanIdx = p.idx + 1
     const baseVoice = p.baseVoice || p.voiceToUse
-    const isDualRole = baseVoice.startsWith('drama-')
-    while (scanIdx < p.currentParas.length && prefetchCount < 4) {
-      if (!isNonSpokenMarkerParagraph(p.currentParas[scanIdx])) {
-        const aheadText = p.currentParas[scanIdx]?.trim()
-        if (aheadText) {
-          const aheadVoice = isDualRole ? resolveSentenceVoice(aheadText, baseVoice, true) : baseVoice
-          p.prefetchParagraph(aheadText, aheadVoice)
-          if (prefetchCount === 0 && p.preloadStandbyDeck) {
-            p.fetchNeuralAudio(aheadText, aheadVoice)
-              .then((entry) => {
-                if (p.sessionId === p.getSessionId()) p.preloadStandbyDeck?.(entry.blobUrl, p.ttsRate)
-              })
-              .catch(() => {})
-          }
-          prefetchCount += 1
-        }
+    let prefetched = 0
+    for (let i = p.idx + 1; i < p.currentParas.length && prefetched < 3; i++) {
+      const ahead = p.currentParas[i]?.trim()
+      if (!ahead || isNonSpokenMarkerParagraph(ahead)) continue
+      const aheadVoice = resolveSentenceVoice(ahead, baseVoice)
+      p.prefetchParagraph(ahead, aheadVoice)
+      if (prefetched === 0 && p.preloadStandbyDeck) {
+        p.fetchNeuralAudio(ahead, aheadVoice)
+          .then((e) => { if (p.sessionId === p.getSessionId()) p.preloadStandbyDeck?.(e.blobUrl, p.ttsRate) })
+          .catch(() => {})
       }
-      scanIdx += 1
+      prefetched += 1
     }
 
-    let audioEntry: { blobUrl: string; durationMs: number; cacheHit: boolean }
+    let entry: { blobUrl: string; durationMs: number; cacheHit: boolean }
     try {
-      audioEntry = await p.fetchNeuralAudio(p.text, p.voiceToUse)
+      entry = await p.fetchNeuralAudio(p.text, p.voiceToUse)
     } catch {
       if (p.sessionId !== p.getSessionId()) return
-      await new Promise((resolve) => setTimeout(resolve, 250))
+      await new Promise((r) => setTimeout(r, 250))
       if (p.sessionId !== p.getSessionId()) return
-      audioEntry = await p.fetchNeuralAudio(p.text, p.voiceToUse)
+      entry = await p.fetchNeuralAudio(p.text, p.voiceToUse)
     }
     if (p.sessionId !== p.getSessionId()) return
 
-    p.setLastCacheStatus(audioEntry.cacheHit ? 'HIT' : 'MISS')
     p.setTtsLoading(false)
-
     const audio = p.getOrCreateAudio()
     audio.preload = 'auto'
-    if (audio.src !== audioEntry.blobUrl) {
-      audio.src = audioEntry.blobUrl
-    }
+    if (audio.src !== entry.blobUrl) audio.src = entry.blobUrl
     audio.playbackRate = p.ttsRate
     audio.setAttribute('playsinline', 'true')
     if ('preservesPitch' in audio) (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true
 
-    const estDur = Math.max(0.5, audioEntry.durationMs / 1000)
+    const estDur = Math.max(0.5, entry.durationMs / 1000)
     p.setDurationSec(estDur)
+    bindAudioEvents(audio, p, estDur)
 
-    bindAudioEventListeners(audio, {
-      sessionId: p.sessionId, getSessionId: p.getSessionId, text: p.text, idx: p.idx,
-      totalParas: p.currentParas.length, voiceToUse: p.voiceToUse, estDur,
-      initialSeekSec: p.initialSeekSec, ttsRate: p.ttsRate,
-      onDurationChange: p.setDurationSec,
-      onTimeUpdate: (cur, dur, ratio, snip) => {
-        p.setCurrentTimeSec(cur); p.setDurationSec(dur)
-        p.setParaProgress(Math.round(ratio * 100)); p.setActiveSentenceSnippet(snip)
-      },
-      onEnded: () => {
-        if (p.sessionId !== p.getSessionId()) return
-        p.setParaProgress(100)
-        p.onNextParagraph()
-      },
-      onError: () => {
-        if (p.sessionId !== p.getSessionId()) return
-        p.setTtsLoading(false)
-        p.setLastCacheStatus('LOCAL')
-        if (p.speakFallback) {
-          p.speakFallback(p.text, p.sessionId)
-        } else {
-          p.onPlaybackError?.()
-        }
-      },
-      persistCheckpoint: p.persistCheckpoint, lastCheckpointWriteRef: p.lastCheckpointWriteRef,
-    })
-
-    if (p.sessionId !== p.getSessionId()) {
-      try { audio.pause(); audio.removeAttribute('src'); audio.load() } catch {}
-      return
-    }
-
+    if (p.sessionId !== p.getSessionId()) { audio.pause(); audio.removeAttribute('src'); audio.load(); return }
     if (audio.paused) {
       stopAllRegisteredDeckAudios(audio)
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try { window.speechSynthesis.cancel() } catch {}
       }
-      const playPromise = audio.play()
-      if (playPromise !== undefined) {
-        try {
-          await playPromise
-        } catch (e: unknown) {
-          if (p.sessionId !== p.getSessionId()) return
-          throw e
-        }
-      }
-    }
-
-    if (p.sessionId !== p.getSessionId()) {
-      try { audio.pause(); audio.removeAttribute('src'); audio.load() } catch {}
-      return
+      await audio.play()
     }
   } catch (err: unknown) {
     if (p.sessionId !== p.getSessionId()) return
-    const errorObj = err as { name?: string; message?: string } | null
-    if (errorObj?.name === 'AbortError' || errorObj?.message?.includes?.('interrupted')) return
-    if (errorObj?.name === 'NotAllowedError') {
-      p.setTtsLoading(false)
-      p.onPlaybackError?.()
-      return
-    }
+    const e = err as { name?: string; message?: string } | null
+    if (e?.name === 'AbortError' || e?.message?.includes?.('interrupted')) return
     p.setTtsLoading(false)
-    p.setLastCacheStatus('LOCAL')
-    if (p.speakFallback) p.speakFallback(p.text, p.sessionId)
-    else p.onPlaybackError?.()
+    if (e?.name === 'NotAllowedError') { p.onPlaybackError(); return }
+    speakWebSpeechFallback(p.text, p.ttsRate, p.sessionId, p.getSessionId, p.setActiveSentenceSnippet, p.onNextParagraph, p.onPlaybackError)
   }
 }

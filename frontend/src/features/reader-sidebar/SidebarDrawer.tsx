@@ -1,59 +1,10 @@
 import React, { useMemo } from 'react'
+import { X, Pin, PinOff } from 'lucide-react'
 import type { SidebarDrawerProps } from './types'
-import {
-  SidebarHeader,
-  TocTab,
-  SearchInBookTab,
-  HighlightsTab,
-  BookmarksTab,
-} from './components'
-
-const SidebarActiveTabContent: React.FC<{
-  activeTab: SidebarDrawerProps['activeTab']
-  book: SidebarDrawerProps['book']
-  safeToc: NonNullable<SidebarDrawerProps['toc']>
-  currentChapterIndex: number
-  safeHighlights: NonNullable<SidebarDrawerProps['highlights']>
-  safeBookmarks: NonNullable<SidebarDrawerProps['bookmarks']>
-  initialSearchQuery: string
-  onSelectChapter: SidebarDrawerProps['onSelectChapter']
-  onDeleteHighlight: SidebarDrawerProps['onDeleteHighlight']
-  onDeleteBookmark: SidebarDrawerProps['onDeleteBookmark']
-  closeIfOverlay: () => void
-  isDark: boolean
-  dockSide?: 'left' | 'right' | 'none'
-  onToggleDockSide?: (side: 'left' | 'right' | 'none') => void
-}> = ({
-  activeTab, book, safeToc, currentChapterIndex, safeHighlights, safeBookmarks,
-  initialSearchQuery, onSelectChapter, onDeleteHighlight, onDeleteBookmark, closeIfOverlay, isDark,
-  dockSide, onToggleDockSide,
-}) => (
-  <>
-    {activeTab === 'toc' && (
-      <TocTab
-        toc={safeToc}
-        currentChapterIndex={currentChapterIndex}
-        onSelectChapter={onSelectChapter}
-        onCloseIfOverlay={closeIfOverlay}
-        isDark={isDark}
-        dockSide={dockSide}
-        onToggleDockSide={onToggleDockSide}
-      />
-    )}
-    {activeTab === 'search' && (
-      <SearchInBookTab bookId={book.id} initialQuery={initialSearchQuery} onSelectChapter={onSelectChapter} onCloseIfOverlay={closeIfOverlay} isDark={isDark} />
-    )}
-    {(activeTab === 'notes' || activeTab === 'highlights') && (
-      <HighlightsTab book={book} toc={safeToc} highlights={safeHighlights} onSelectChapter={onSelectChapter} onDeleteHighlight={onDeleteHighlight} onCloseIfOverlay={closeIfOverlay} isDark={isDark} />
-    )}
-    {activeTab === 'bookmarks' && (
-      <BookmarksTab bookmarks={safeBookmarks} onSelectChapter={onSelectChapter} onDeleteBookmark={onDeleteBookmark} onCloseIfOverlay={closeIfOverlay} isDark={isDark} />
-    )}
-  </>
-)
+import { TocTab, SearchInBookTab, HighlightsTab, BookmarksTab } from './components/SidebarTabs'
 
 export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
-  isOpen, isPinned = false, canPin = false, onTogglePin, dockSide, onToggleDockSide, theme = 'light',
+  isOpen, isPinned = false, canPin = false, onTogglePin, dockSide, theme = 'light',
   activeTab, onTabChange, onClose, book, toc, currentChapterIndex,
   highlights, bookmarks, initialSearchQuery = '',
   onSelectChapter, onDeleteHighlight, onDeleteBookmark,
@@ -62,9 +13,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   const effectiveDock = dockSide ?? (isPinned ? 'right' : 'none')
   const isDocked = Boolean(effectiveDock !== 'none' && isPinned && canPin)
   const isLeftDock = effectiveDock === 'left'
-  const closeIfOverlay = () => {
-    if (!isDocked) onClose()
-  }
+  const closeIfOverlay = () => { if (!isDocked) onClose() }
 
   const safeToc = useMemo(() => (Array.isArray(toc) ? toc : []), [toc])
   const safeHighlights = useMemo(() => (Array.isArray(highlights) ? highlights : []), [highlights])
@@ -72,46 +21,56 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
   if (!isOpen) return null
 
-  const drawerContent = (
+  const normalizedTab = activeTab === 'highlights' ? 'notes' : activeTab
+  const drawer = (
     <aside
       data-no-hud-toggle="true"
       onClick={(e) => e.stopPropagation()}
-      className={`fixed top-0 bottom-0 ${
-        isLeftDock ? 'left-0 border-r' : 'right-0 border-l'
-      } w-full sm:w-[340px] lg:w-[360px] xl:w-[380px] h-dvh pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] z-50 flex flex-col overflow-hidden shadow-2xl transition-transform duration-200 select-text ${
-        isDark
-          ? 'liquid-glass-dark bg-[#1c1c1e]/95 text-slate-100 border-white/10 shadow-[0_0_32px_rgba(0,0,0,0.5)]'
-          : 'liquid-glass bg-white/95 text-slate-900 border-slate-200/90 shadow-[0_0_32px_rgba(15,23,42,0.12)]'
+      className={`fixed top-0 bottom-0 ${isLeftDock ? 'left-0 border-r' : 'right-0 border-l'} w-full sm:w-[340px] lg:w-[360px] xl:w-[380px] h-dvh z-50 flex flex-col shadow-2xl select-text ${
+        isDark ? 'bg-[#1a1d24]/95 text-slate-100 border-slate-800' : 'bg-white/95 text-slate-900 border-slate-200'
       }`}
     >
-      <SidebarHeader
-        book={book} tocCount={safeToc.length} highlightsCount={safeHighlights.length} bookmarksCount={safeBookmarks.length}
-        isPinned={isPinned} canPin={canPin} onTogglePin={onTogglePin} dockSide={dockSide} onToggleDockSide={onToggleDockSide} onClose={onClose}
-        activeTab={activeTab} onTabChange={onTabChange} isDark={isDark}
-      />
+      <header className={`p-3 border-b space-y-2 shrink-0 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-sm font-semibold truncate">{book.title}</div>
+          <div className="flex items-center gap-1 shrink-0">
+            {canPin && onTogglePin && (
+              <button type="button" onClick={onTogglePin} className="p-1.5 rounded-lg hover:bg-current/10" title={isPinned ? '取消固定' : '固定侧栏'}>
+                {isPinned ? <PinOff className="w-3.5 h-3.5 text-[#1b88ee]" /> : <Pin className="w-3.5 h-3.5" />}
+              </button>
+            )}
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-current/10"><X className="w-4 h-4" /></button>
+          </div>
+        </div>
+        <div className="grid grid-cols-4 gap-1 text-xs">
+          {([
+            { id: 'toc', label: `目录 (${safeToc.length})` },
+            { id: 'notes', label: `笔记 (${safeHighlights.length})` },
+            { id: 'bookmarks', label: `书签 (${safeBookmarks.length})` },
+            { id: 'search', label: '搜索' },
+          ] as const).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => onTabChange(t.id)}
+              className={`py-1.5 rounded-lg font-medium truncate ${normalizedTab === t.id ? 'bg-[#1b88ee] text-white' : 'hover:bg-current/5 opacity-75'}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </header>
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <SidebarActiveTabContent
-          activeTab={activeTab} book={book} safeToc={safeToc} currentChapterIndex={currentChapterIndex}
-          safeHighlights={safeHighlights} safeBookmarks={safeBookmarks} initialSearchQuery={initialSearchQuery}
-          onSelectChapter={onSelectChapter} onDeleteHighlight={onDeleteHighlight} onDeleteBookmark={onDeleteBookmark}
-          closeIfOverlay={closeIfOverlay} isDark={isDark}
-          dockSide={dockSide} onToggleDockSide={onToggleDockSide}
-        />
+        {normalizedTab === 'toc' && <TocTab toc={safeToc} currentChapterIndex={currentChapterIndex} isDark={isDark} onSelectChapter={onSelectChapter} onCloseIfOverlay={closeIfOverlay} />}
+        {normalizedTab === 'search' && <SearchInBookTab bookId={book.id} initialQuery={initialSearchQuery} isDark={isDark} onSelectChapter={onSelectChapter} onCloseIfOverlay={closeIfOverlay} />}
+        {normalizedTab === 'notes' && <HighlightsTab book={book} highlights={safeHighlights} isDark={isDark} onSelectChapter={onSelectChapter} onDeleteHighlight={onDeleteHighlight} onCloseIfOverlay={closeIfOverlay} />}
+        {normalizedTab === 'bookmarks' && <BookmarksTab bookmarks={safeBookmarks} isDark={isDark} onSelectChapter={onSelectChapter} onDeleteBookmark={onDeleteBookmark} onCloseIfOverlay={closeIfOverlay} />}
       </div>
     </aside>
   )
 
-  if (isDocked) return drawerContent
-
-  return (
-    <div
-      data-no-hud-toggle="true"
-      onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs transition-opacity duration-200"
-    >
-      {drawerContent}
-    </div>
-  )
+  if (isDocked) return drawer
+  return <div data-no-hud-toggle="true" onClick={onClose} className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs">{drawer}</div>
 }
 
 export default SidebarDrawer

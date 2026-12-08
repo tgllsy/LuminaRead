@@ -1,97 +1,94 @@
-import React from 'react'
-import { X, Calendar } from 'lucide-react'
-import { BottomSheet } from '../../../shared/ui/BottomSheet'
-import { useReadingStats } from '../hooks'
-import { StatsOverviewCards } from './StatsOverviewCards'
-import { ReadingHeatmap } from './ReadingHeatmap'
-import { ExportSyncSection } from './ExportSyncSection'
-import type { ReadingStatsModalProps } from '../types'
+import React, { useState, useEffect } from 'react'
+import { X, Loader2, Download, Share2 } from 'lucide-react'
+import { searchStatsApi } from '../api/searchStatsApi'
+import { exportApi, downloadMarkdownFile } from '../../../shared/api/exportApi'
+import type { ReadingStatsModalProps, StatsOverview } from '../types'
 
-const StatsHeader: React.FC<{
-  asPage: boolean
-  onClose: () => void
-}> = ({ asPage, onClose }) => (
-  <div
-    className={
-      asPage
-        ? 'p-5 sm:p-7 bg-white/95 backdrop-blur-xl rounded-2xl sm:rounded-3xl border-[0.5px] border-slate-200/80 shadow-2xs flex items-center justify-between gap-3'
-        : 'px-5 py-3.5 sm:px-6 bg-white/90 border-b-[0.5px] border-slate-200/70 flex items-center justify-between gap-3 shrink-0'
-    }
-  >
-    <div className="flex items-center gap-3 min-w-0 flex-1">
-      <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#1b88ee]/10 text-[#1b88ee] flex items-center justify-center shrink-0">
-        <Calendar className="w-5 h-5" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <h2 className="text-sm sm:text-lg font-bold text-slate-900 leading-snug">阅读统计</h2>
-        <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">累计阅读记录与笔记数据</p>
-      </div>
-    </div>
-    {asPage ? (
-      <button
-        type="button"
-        onClick={onClose}
-        className="hidden sm:inline-flex px-3.5 py-1.5 rounded-full border-[0.5px] border-slate-200/90 hover:bg-slate-50 text-xs font-semibold text-slate-600 items-center gap-1.5 shrink-0 active:scale-[0.97] transition-all cursor-pointer"
-      >
-        <span>返回书架</span>
-      </button>
-    ) : (
-      <button
-        type="button"
-        onClick={onClose}
-        className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0 active:scale-[0.97] transition-all cursor-pointer"
-      >
-        <X className="w-4 h-4" />
-      </button>
-    )}
-  </div>
-)
+const HEAT_CLS = ['bg-slate-200 dark:bg-slate-800', 'bg-emerald-200 dark:bg-emerald-900', 'bg-emerald-400 dark:bg-emerald-700', 'bg-emerald-500', 'bg-emerald-600']
 
-export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({
-  isOpen,
-  onClose,
-  books,
-  asPage = false,
-}) => {
-  const s = useReadingStats({ isOpen, asPage, books })
+export const ReadingStatsModal: React.FC<ReadingStatsModalProps> = ({ isOpen, onClose, books, asPage = false }) => {
+  const [stats, setStats] = useState<StatsOverview | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [exportBookId, setExportBookId] = useState(books[0]?.id || '')
+  const [msg, setMsg] = useState('')
 
-  if (!isOpen && !asPage) return null
+  useEffect(() => {
+    if (!isOpen) return
+    setLoading(true)
+    searchStatsApi.getReadingStats().then(setStats).catch(() => {}).finally(() => setLoading(false))
+  }, [isOpen])
 
-  const innerContent = (
-    <div
-      className={
-        asPage
-          ? 'max-w-6xl w-full mx-auto px-4 sm:px-8 py-5 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:pb-12 space-y-5'
-          : 'w-full flex-1 min-h-0 flex flex-col overflow-hidden'
-      }
-    >
-      <StatsHeader asPage={asPage} onClose={onClose} />
+  if (!isOpen) return null
 
-      <div
-        className={
-          asPage ? 'space-y-5' : 'flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5 sm:space-y-6'
-        }
-      >
-        {s.stats && <StatsOverviewCards stats={s.stats} />}
-        {s.stats && <ReadingHeatmap heatmap={s.stats.heatmap} />}
-        <ExportSyncSection
-          books={books}
-          selectedBookId={s.selectedBookId}
-          onSelectBookId={s.setSelectedBookId}
-          onExportObsidian={s.handleExportObsidian}
-          onSyncLifeOS={s.handleSyncLifeOS}
-          lifeOsMessage={s.lifeOsMessage}
-          exportPreview={s.exportPreview}
-        />
-      </div>
+  const handleExport = async () => {
+    const id = exportBookId || books[0]?.id
+    if (!id) return
+    try {
+      const res = await exportApi.exportMarkdown(id)
+      downloadMarkdownFile(res.markdown, res.filename || 'notes.md')
+      setMsg('已导出 Markdown')
+    } catch { setMsg('导出失败') }
+  }
+
+  const handleSync = async () => {
+    try { await exportApi.syncLifeOs(exportBookId || undefined); setMsg('已同步至 LifeOS') } catch { setMsg('同步失败') }
+  }
+
+  const body = (
+    <div className={`w-full ${asPage ? 'max-w-4xl mx-auto px-4 py-6' : 'max-w-3xl max-h-[85vh] rounded-2xl border shadow-2xl bg-white dark:bg-[#161922] border-slate-200 dark:border-slate-800 p-5 overflow-y-auto'} space-y-5`}>
+      <header className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+        <h2 className="text-lg font-bold">阅读统计与导出</h2>
+        {!asPage && <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><X className="w-4 h-4" /></button>}
+      </header>
+
+      {loading || !stats ? (
+        <div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#1b88ee]" /></div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            {[
+              { label: '累计阅读', value: `${stats.total_reading_hours.toFixed(1)}h` },
+              { label: '今日阅读', value: `${stats.today_reading_minutes}m` },
+              { label: '连续打卡', value: `${stats.streak_days}天` },
+              { label: '藏书 / 划线', value: `${stats.total_books} / ${stats.highlights_count}` },
+            ].map((c) => (
+              <div key={c.label} className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50">
+                <div className="text-xl font-bold font-mono text-[#1b88ee]">{c.value}</div>
+                <div className="text-xs text-slate-500 mt-1">{c.label}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="text-xs font-semibold text-slate-500">近 35 天阅读热力图</div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {(stats.heatmap || []).map((cell) => (
+                <div
+                  key={cell.date}
+                  title={`${cell.date} · ${cell.minutes} 分钟`}
+                  className={`h-6 rounded-md ${HEAT_CLS[Math.min(4, Math.max(0, cell.level))]}`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {books.length > 0 && (
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
+              <div className="font-semibold">笔记导出与 LifeOS 同步</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={exportBookId || books[0]?.id || ''} onChange={(e) => setExportBookId(e.target.value)} className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent">
+                  {books.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+                </select>
+                <button type="button" onClick={handleExport} className="px-3.5 py-2 rounded-xl bg-[#1b88ee] text-white flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />导出 Markdown</button>
+                <button type="button" onClick={handleSync} className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5" />同步 LifeOS</button>
+              </div>
+              {msg && <div className="text-emerald-500">{msg}</div>}
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 
-  if (asPage) return innerContent
-
-  return (
-    <BottomSheet isOpen={isOpen} onClose={onClose} maxWidthClass="md:max-w-3xl">
-      {innerContent}
-    </BottomSheet>
-  )
+  return asPage ? body : <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}><div onClick={(e) => e.stopPropagation()} className="w-full flex justify-center">{body}</div></div>
 }

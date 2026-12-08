@@ -1,16 +1,9 @@
-import {
-  TTS_PREFS_STORAGE_KEY,
-  AMBIENT_SOUND_CONFIGS,
-} from './constants'
-import type { AmbientPreset } from './types'
+import { TTS_PREFS_STORAGE_KEY } from './constants'
 import { readStorageJson, writeStorageJson } from '../../shared/storage/safeStorage'
+import { registerTtsStopHandler } from '../../stores/ttsStopBridge'
+import { stopAllRegisteredDeckAudios } from './helpers/gaplessAudioDeck'
 
-export {
-  CITATION_STRIP_REGEX,
-  cleanTtsSpokenText,
-  cleanTtsTextPreservingQuotes,
-} from './helpers/textSanitizer'
-
+export { CITATION_STRIP_REGEX, cleanTtsSpokenText, cleanTtsTextPreservingQuotes } from './helpers/textSanitizer'
 export {
   loadGlobalTtsCheckpoint,
   saveGlobalTtsCheckpoint,
@@ -18,25 +11,6 @@ export {
   saveBookTtsCheckpoint,
   isSameTtsAudioStatus,
 } from '../../shared/storage/ttsCheckpoint'
-
-export function isNonSpokenMarkerParagraph(p: string | undefined): boolean {
-  const trimmed = (p || '').trim()
-  if (!trimmed) return true
-  if (/^\[\[(?:PDF_PAGE|BOOK_IMAGE|DROPCAP):[^\]]+\]\]$/i.test(trimmed)) return true
-  const stripped = trimmed
-    .replace(/^>+\s*/, '')
-    .replace(/[><*#~^_\=\\·•【】|`\-\+]/g, '')
-    .trim()
-  if (!stripped) return true
-  return !/[\p{L}\p{N}]/u.test(stripped)
-}
-
-export function formatCountdown(sec: number): string {
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-}
-
 export {
   indexParagraphSentences,
   computeActiveSentenceInfo,
@@ -44,11 +18,12 @@ export {
   computeSentenceProgress,
 } from './helpers/sentenceIndexer'
 
-export {
-  isDialogueSentence,
-  resolveSentenceVoice,
-  DEFAULT_DIALOGUE_VOICES,
-} from './helpers/dialogueSpeaker'
+export function isNonSpokenMarkerParagraph(p: string | undefined): boolean {
+  const trimmed = (p || '').trim()
+  if (!trimmed || /^\[\[(?:PDF_PAGE|BOOK_IMAGE|DROPCAP):[^\]]+\]\]$/i.test(trimmed)) return true
+  const stripped = trimmed.replace(/^>+\s*/, '').replace(/[><*#~^_=\\·•【】|`\-+]/g, '').trim()
+  return !stripped || !/[\p{L}\p{N}]/u.test(stripped)
+}
 
 export function splitParagraphSentences(fullPara: string): string[] {
   return (fullPara.match(/[^。！？；…\n.!?]+(?:[。！？；…\n.!?]+["'”’」』]*|$)/g) || [fullPara])
@@ -56,130 +31,111 @@ export function splitParagraphSentences(fullPara: string): string[] {
     .filter(Boolean)
 }
 
-export function computeActiveSentence(
-  fullPara: string,
-  progressRatio: number
-): string {
+export function computeActiveSentence(fullPara: string, progressRatio: number): string {
   const sentences = splitParagraphSentences(fullPara)
   if (sentences.length <= 1) return fullPara
   const totalChars = sentences.reduce((acc, s) => acc + s.length, 0)
-  const targetCharPos = Math.min(
-    totalChars,
-    Math.max(0, progressRatio * totalChars)
-  )
+  const target = Math.min(totalChars, Math.max(0, progressRatio * totalChars))
   let running = 0
   for (const s of sentences) {
     running += s.length
-    if (running >= targetCharPos) {
-      return s
-    }
+    if (running >= target) return s
   }
   return sentences[sentences.length - 1]
 }
 
-export function loadTtsPreferences(): { voice?: string; rate?: number } {
-  return readStorageJson<{ voice?: string; rate?: number }>(TTS_PREFS_STORAGE_KEY, {})
-}
-
-export function saveTtsPreferences(voice: string, rate: number): void {
-  writeStorageJson(TTS_PREFS_STORAGE_KEY, { voice, rate })
-}
-
-export function createProceduralNoiseBuffer(
-  ctx: AudioContext,
-  _preset: AmbientPreset
-): AudioBuffer {
-  const bufferSize = ctx.sampleRate * 5
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
-  const data = buffer.getChannelData(0)
-
-  // Paul Kellet's refined 1/f Pink Noise Filter
-  let b0 = 0
-  let b1 = 0
-  let b2 = 0
-  let b3 = 0
-  let b4 = 0
-  let b5 = 0
-  let b6 = 0
-  for (let i = 0; i < bufferSize; i++) {
-    const white = Math.random() * 2 - 1
-    b0 = 0.99886 * b0 + white * 0.0555179
-    b1 = 0.99332 * b1 + white * 0.0750759
-    b2 = 0.969 * b2 + white * 0.153852
-    b3 = 0.8665 * b3 + white * 0.3104856
-    b4 = 0.55 * b4 + white * 0.5329522
-    b5 = -0.7616 * b5 - white * 0.016898
-    const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11
-    b6 = white * 0.115926
-    data[i] = pink
+export function resolveSentenceVoice(text: string, baseVoice: string): string {
+  if (!baseVoice.startsWith('drama-')) return baseVoice
+  const isDialogue = /[“"「『].+?[”"」』]/.test(text)
+  if (baseVoice === 'drama-yunjian-xiaoxiao') {
+    return isDialogue ? 'zh-CN-XiaoxiaoNeural' : 'zh-CN-YunjianNeural'
   }
-  return buffer
+  return isDialogue ? 'zh-CN-XiaoxiaoNeural' : 'zh-CN-YunxiNeural'
 }
 
-export function getAmbientFilterCutoff(preset: AmbientPreset): number {
-  return AMBIENT_SOUND_CONFIGS[preset]?.cutoffFrequency || 800
+export function stepChapterSeconds(
+  paragraphs: string[],
+  currentParaIndex: number | null,
+  currentTimeSec: number,
+  currentDurationSec: number,
+  deltaSec: number,
+  rate = 1.0
+): { targetParagraphIndex: number; seekSecInParagraph: number } {
+  const safeRate = Math.max(0.5, Math.min(2.5, rate || 1.0))
+  const curIdx = Math.max(0, Math.min(paragraphs.length - 1, currentParaIndex ?? 0))
+  const estDur = (i: number) => Math.max(0.8, (paragraphs[i]?.trim().length || 1) / (4.4 * safeRate))
+  const curDur = currentDurationSec > 0.5 ? currentDurationSec : estDur(curIdx)
+  let remaining = currentTimeSec + deltaSec
+  if (remaining >= 0 && remaining < curDur) {
+    return { targetParagraphIndex: curIdx, seekSecInParagraph: remaining }
+  }
+  if (remaining >= curDur) {
+    remaining -= curDur
+    for (let i = curIdx + 1; i < paragraphs.length; i++) {
+      if (isNonSpokenMarkerParagraph(paragraphs[i])) continue
+      const d = estDur(i)
+      if (remaining < d || i === paragraphs.length - 1) {
+        return { targetParagraphIndex: i, seekSecInParagraph: Math.max(0, Math.min(d - 0.2, remaining)) }
+      }
+      remaining -= d
+    }
+    return { targetParagraphIndex: Math.max(0, paragraphs.length - 1), seekSecInParagraph: 0 }
+  }
+  for (let i = curIdx - 1; i >= 0; i--) {
+    if (isNonSpokenMarkerParagraph(paragraphs[i])) continue
+    const d = estDur(i)
+    remaining += d
+    if (remaining >= 0) return { targetParagraphIndex: i, seekSecInParagraph: Math.max(0, remaining) }
+  }
+  return { targetParagraphIndex: 0, seekSecInParagraph: 0 }
 }
 
-export function getThemeClasses(theme: string = 'parchment') {
-  const isDark = theme === 'dark'
-  const isSepia = theme === 'sepia' || theme === 'parchment'
-  const isGreen = theme === 'green' || theme === 'sepia_green'
+export const loadTtsPreferences = () => readStorageJson<{ voice?: string; rate?: number }>(TTS_PREFS_STORAGE_KEY, {})
+export const saveTtsPreferences = (voice: string, rate: number) => writeStorageJson(TTS_PREFS_STORAGE_KEY, { voice, rate })
 
-  const surfaceCls = isDark
-    ? 'bg-[#181b22] text-slate-100 border-slate-800/90 shadow-[0_-16px_48px_rgba(0,0,0,0.65)]'
-    : isSepia
-    ? 'bg-[#f8f3e8] text-[#2c241b] border-[#e6dcc8] shadow-[0_-16px_48px_rgba(60,42,20,0.16)]'
-    : isGreen
-    ? 'bg-[#eaf2ec] text-[#1e2d24] border-[#cfe0d4] shadow-[0_-16px_48px_rgba(25,55,35,0.14)]'
-    : 'bg-white text-slate-900 border-slate-200/90 shadow-[0_-16px_48px_rgba(15,23,42,0.14)]'
+// Cross-tab & single-session global TTS coordinator
+let activeSession: { bookId: string; stop: () => void; audioEl?: HTMLAudioElement | null } | null = null
+let broadcastChannel: BroadcastChannel | null = null
+const TAB_ID = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID()
+  : `tab_${Math.random().toString(36).slice(2)}`
 
-  const cardBgCls = isDark
-    ? 'bg-slate-800/65 border-slate-700/70'
-    : isSepia
-    ? 'bg-[#f1e9d8]/80 border-[#e2d6be]'
-    : isGreen
-    ? 'bg-[#dfece2]/80 border-[#c5dacb]'
-    : 'bg-slate-50/90 border-slate-200/75'
+function getChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || !('BroadcastChannel' in window)) return null
+  if (!broadcastChannel) {
+    try {
+      broadcastChannel = new BroadcastChannel('luminaread_tts_global_channel')
+      broadcastChannel.onmessage = (e: MessageEvent) => {
+        if (e.data && e.data.senderTabId !== TAB_ID && (e.data.type === 'EXCLUSIVE_PLAY' || e.data.type === 'STOP_ALL')) {
+          stopLocalTts()
+        }
+      }
+    } catch { /* unsupported */ }
+  }
+  return broadcastChannel
+}
 
-  const mutedTextCls = isDark
-    ? 'text-slate-400'
-    : isSepia
-    ? 'text-[#7a6a56]'
-    : isGreen
-    ? 'text-[#526b5c]'
-    : 'text-slate-500'
-
-  const pillIdleCls = isDark
-    ? 'bg-slate-800/90 text-slate-300 hover:bg-slate-700/80 border border-slate-700/70'
-    : isSepia
-    ? 'bg-[#ece2ce] text-[#4a3e30] hover:bg-[#e3d6bc] border border-[#dcd0b8]'
-    : isGreen
-    ? 'bg-[#d6e6da] text-[#2c4234] hover:bg-[#c8dccd] border border-[#bed4c4]'
-    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/75 border border-slate-200/60'
-
-  const accentBtnCls = isDark
-    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-[0_6px_20px_rgba(245,158,11,0.3)]'
-    : 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-[0_6px_20px_rgba(4,120,87,0.28)]'
-
-  const accentActivePillCls = isDark
-    ? 'bg-amber-500 text-slate-950 font-semibold border border-amber-400'
-    : 'bg-emerald-700 text-white font-semibold border border-emerald-700'
-
-  const accentBadgeCls = isDark
-    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-    : 'bg-emerald-700/10 text-emerald-800 border-emerald-700/20'
-
-  const activeTextAccentCls = isDark ? 'text-amber-400' : 'text-emerald-700'
-
-  return {
-    isDark,
-    surfaceCls,
-    cardBgCls,
-    mutedTextCls,
-    pillIdleCls,
-    accentBtnCls,
-    accentActivePillCls,
-    accentBadgeCls,
-    activeTextAccentCls,
+export function stopLocalTts(): void {
+  stopAllRegisteredDeckAudios()
+  if (activeSession) {
+    const s = activeSession
+    activeSession = null
+    try { s.stop() } catch {}
+    if (s.audioEl) {
+      try { s.audioEl.pause(); s.audioEl.removeAttribute('src'); s.audioEl.load() } catch {}
+    }
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel() } catch {}
   }
 }
+
+export function claimGlobalTtsSession(bookId: string, stop: () => void, audioEl?: HTMLAudioElement | null): void {
+  if (activeSession && activeSession.stop !== stop) {
+    try { activeSession.stop() } catch {}
+  }
+  activeSession = { bookId, stop, audioEl }
+  try { getChannel()?.postMessage({ type: 'EXCLUSIVE_PLAY', bookId, senderTabId: TAB_ID }) } catch {}
+}
+
+registerTtsStopHandler(() => stopLocalTts())

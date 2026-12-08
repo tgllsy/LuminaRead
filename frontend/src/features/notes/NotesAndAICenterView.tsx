@@ -1,218 +1,182 @@
-import React, { useState, useMemo } from 'react'
-import { FileText, Sparkles, MessageSquareQuote, Bookmark, CheckCircle2 } from 'lucide-react'
-import type { NotesAndAICenterViewProps, AIConversationItem } from './types'
-import { filterHighlights, filterAiConversations, filterBookmarks } from './helpers'
-import { useNotesFilter, useNotesHub, useHighlightMutations, useAiMutations } from './hooks'
-import {
-  NotesHeader,
-  NotesFilterBar,
-  HighlightCard,
-  AiConversationCard,
-  BookmarkCard,
-  AiWorkbenchModal,
-  CreateNoteModal,
-} from './components'
-import { exportApi, downloadMarkdownFile } from '../../shared/api'
-
-function useNotesExportAndFollowUp(
-  selectedBookId: string,
-  books: NotesAndAICenterViewProps['books'],
-  askAi: ReturnType<typeof useAiMutations>['askAi'],
-  showToast: (msg: string) => void
-) {
-  const handleExportMarkdown = async () => {
-    if (books.length === 0) return showToast('书架尚无图书可导出')
-    if (selectedBookId === 'all') {
-      showToast('正在合并导出全馆所有书籍笔记...')
-      try {
-        const res = await exportApi.exportMarkdown('all')
-        if (!res?.markdown?.trim()) return showToast('全馆暂无已划线或笔记可导出')
-        downloadMarkdownFile(res.markdown, res.filename || '阅境全馆笔记总汇.md')
-        showToast('全馆 Markdown 笔记已成功合并导出下载')
-      } catch {
-        showToast('全馆笔记导出失败')
-      }
-      return
-    }
-
-    const targetId = selectedBookId
-    try {
-      const res = await exportApi.exportMarkdown(targetId)
-      downloadMarkdownFile(res?.markdown || '', res?.filename || `阅境笔记_${targetId}.md`)
-      showToast('Markdown 笔记已成功导出下载')
-    } catch {
-      showToast('导出 Markdown 失败')
-    }
-  }
-
-  const handleExportLifeOs = async () => {
-    if (books.length === 0) return showToast('书架尚无图书可导出')
-    try {
-      const res = await exportApi.syncLifeOs(selectedBookId === 'all' ? undefined : selectedBookId)
-      showToast(
-        res?.summary ||
-          (selectedBookId === 'all'
-            ? '已将全馆书籍笔记同步至 LifeOS 知识库'
-            : '已导出至 LifeOS 知识库结构')
-      )
-    } catch {
-      showToast(selectedBookId === 'all' ? 'LifeOS 全馆同步失败' : '导出 LifeOS 失败')
-    }
-  }
-
-  const handleFollowUpAsk = async (parentConv: AIConversationItem, followUp: string) => {
-    await askAi({
-      bookId: parentConv.book_id,
-      chapterIndex: parentConv.chapter_index,
-      chapterTitle: parentConv.chapter_title || '',
-      selectedText: `上轮结论：${(parentConv.answer_content || '').slice(0, 100)}...`,
-      mode: parentConv.mode,
-      question: followUp,
-    })
-    showToast('已完成追问研讨并收录')
-  }
-
-  return { handleExportMarkdown, handleExportLifeOs, handleFollowUpAsk }
-}
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import { Search, Plus, Sparkles, Trash2, BookOpen, Download, Pin, Loader2, X } from 'lucide-react'
+import { marked } from 'marked'
+import { notesApi } from './api/notesApi'
+import { exportApi, downloadMarkdownFile } from '../../shared/api/exportApi'
+import type { NotesAndAICenterViewProps, NotesSubTab, NotesHubOverviewResponse } from './types'
 
 export const NotesAndAICenterView: React.FC<NotesAndAICenterViewProps> = ({
-  books, onOpenBook, onBooksChanged, initialSubTab = 'all', initialBookId = 'all',
+  books, onOpenBook, initialSubTab = 'all', initialBookId = 'all',
 }) => {
-  const [showAiWorkbench, setShowAiWorkbench] = useState(false)
-  const [showCreateNoteModal, setShowCreateNoteModal] = useState(false)
-  const [toastMessage, setToastMessage] = useState('')
-  const showToast = (msg: string) => { setToastMessage(msg); setTimeout(() => setToastMessage(''), 3000) }
+  const [hub, setHub] = useState<NotesHubOverviewResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [subTab, setSubTab] = useState<NotesSubTab>(initialSubTab)
+  const [bookId, setBookId] = useState(initialBookId)
+  const [query, setQuery] = useState('')
+  const [modal, setModal] = useState<'none' | 'note' | 'ai'>('none')
+  const [formBookId, setFormBookId] = useState(books[0]?.id || '')
+  const [formQuote, setFormQuote] = useState('')
+  const [formText, setFormText] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const filter = useNotesFilter(initialSubTab, initialBookId)
-  const { hubData, loading, bookTocMap, fetchHubData, loadTocForBook } = useNotesHub()
-  const hlMut = useHighlightMutations(fetchHubData, onBooksChanged)
-  const aiMut = useAiMutations(fetchHubData, onBooksChanged)
-  const { handleExportMarkdown, handleExportLifeOs, handleFollowUpAsk } = useNotesExportAndFollowUp(
-    filter.selectedBookId, books, aiMut.askAi, showToast
-  )
+  const reload = useCallback(async () => {
+    setLoading(true)
+    try { setHub(await notesApi.fetchNotesHub()) } catch {} finally { setLoading(false) }
+  }, [])
 
-  const filteredHighlights = useMemo(() => filterHighlights(hubData?.highlights || [], filter.filterState), [hubData?.highlights, filter.filterState])
-  const filteredAiConversations = useMemo(() => filterAiConversations(hubData?.ai_conversations || [], filter.filterState), [hubData?.ai_conversations, filter.filterState])
-  const filteredBookmarks = useMemo(() => filterBookmarks(hubData?.bookmarks || [], filter.filterState), [hubData?.bookmarks, filter.filterState])
-  const selectedBookTitle = useMemo(() => books.find((b) => b.id === filter.selectedBookId)?.title, [books, filter.selectedBookId])
+  useEffect(() => { reload() }, [reload])
+
+  const q = query.trim().toLowerCase()
+  const matchBook = (id: string) => bookId === 'all' || id === bookId
+
+  const highlights = useMemo(() => (hub?.highlights || []).filter((h) => {
+    if (!matchBook(h.book_id)) return false
+    if (subTab === 'notes' && !h.note?.trim()) return false
+    if (q && !`${h.selected_text} ${h.note} ${h.book_title || ''} ${h.chapter_title}`.toLowerCase().includes(q)) return false
+    return true
+  }), [hub, bookId, subTab, q])
+
+  const conversations = useMemo(() => (hub?.ai_conversations || []).filter((c) => {
+    if (!matchBook(c.book_id)) return false
+    if (q && !`${c.question} ${c.answer_content} ${c.book_title} ${c.selected_text}`.toLowerCase().includes(q)) return false
+    return true
+  }), [hub, bookId, q])
+
+  const bookmarks = useMemo(() => (hub?.bookmarks || []).filter((b) => {
+    if (!matchBook(b.book_id)) return false
+    if (q && !`${b.chapter_title} ${b.snippet} ${b.book_title || ''}`.toLowerCase().includes(q)) return false
+    return true
+  }), [hub, bookId, q])
+
+  const handleSubmitModal = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const targetBook = formBookId || books[0]?.id
+    if (!targetBook || !formText.trim()) return
+    setSubmitting(true)
+    try {
+      if (modal === 'note') {
+        await notesApi.createNoteHighlight({
+          bookId: targetBook, chapterIndex: 0, chapterTitle: '读书随笔',
+          quote: formQuote.trim() || formText.trim().slice(0, 60), note: formText.trim(),
+          color: 'yellow', style: 'marker',
+        })
+      } else {
+        await notesApi.askAi({
+          bookId: targetBook, chapterIndex: 0, chapterTitle: '全书问答',
+          selectedText: formQuote.trim(), mode: 'custom', question: formText.trim(),
+        })
+      }
+      setFormQuote(''); setFormText(''); setModal('none')
+      await reload()
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleExportMd = async () => {
+    const id = bookId !== 'all' ? bookId : books[0]?.id
+    if (!id) return
+    const res = await exportApi.exportMarkdown(id)
+    downloadMarkdownFile(res.markdown, res.filename || 'notes.md')
+  }
 
   return (
-    <div className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 select-none">
-      {toastMessage && (
-        <div className="fixed top-18 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg animate-fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" /><span>{toastMessage}</span>
+    <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold">笔记与 AI 问书中心</h1>
+          <p className="text-xs text-slate-500">
+            划线 {hub?.stats.total_highlights ?? 0} · 想法 {hub?.stats.total_notes ?? 0} · AI 对话 {hub?.stats.total_ai_conversations ?? 0} · 书签 {hub?.stats.total_bookmarks ?? 0}
+          </p>
         </div>
-      )}
-
-      <NotesHeader
-        stats={hubData?.stats} selectedBookTitle={selectedBookTitle}
-        onOpenCreateNote={() => setShowCreateNoteModal(true)} onOpenAiWorkbench={() => setShowAiWorkbench(true)}
-        onExportMarkdown={handleExportMarkdown} onExportLifeOs={handleExportLifeOs}
-      />
-
-      <NotesFilterBar
-        activeSubTab={filter.activeSubTab} selectedBookId={filter.selectedBookId} searchQuery={filter.searchQuery}
-        colorFilter={filter.colorFilter} styleFilter={filter.styleFilter} aiModeFilter={filter.aiModeFilter}
-        books={books} onSelectSubTab={filter.setActiveSubTab} onSelectBookId={filter.setSelectedBookId}
-        onSearchChange={filter.setSearchQuery} onColorFilterChange={filter.setColorFilter}
-        onStyleFilterChange={filter.setStyleFilter} onAiModeFilterChange={filter.setAiModeFilter}
-      />
-
-      <NotesAssetList
-        loading={loading && !hubData} activeSubTab={filter.activeSubTab}
-        filteredHighlights={filteredHighlights} filteredAiConversations={filteredAiConversations} filteredBookmarks={filteredBookmarks}
-        onOpenBook={onOpenBook} onSelectBook={filter.setSelectedBookId} hlMut={hlMut} aiMut={aiMut} onFollowUpAsk={handleFollowUpAsk}
-      />
-
-      {showAiWorkbench && (
-        <AiWorkbenchModal
-          books={books} initialBookId={filter.selectedBookId} bookTocMap={bookTocMap} onLoadToc={loadTocForBook}
-          onClose={() => setShowAiWorkbench(false)} onAskAi={async (p) => { await aiMut.askAi(p); showToast('AI 研讨已收录完成') }}
-        />
-      )}
-
-      {showCreateNoteModal && (
-        <CreateNoteModal
-          books={books} initialBookId={filter.selectedBookId} bookTocMap={bookTocMap} onLoadToc={loadTocForBook}
-          onClose={() => setShowCreateNoteModal(false)} onCreateNote={async (p) => { await hlMut.createNote(p); showToast('读书笔记已成功保存') }}
-        />
-      )}
-    </div>
-  )
-}
-
-const NotesAssetList: React.FC<{
-  loading: boolean
-  activeSubTab: ReturnType<typeof useNotesFilter>['activeSubTab']
-  filteredHighlights: ReturnType<typeof filterHighlights>
-  filteredAiConversations: ReturnType<typeof filterAiConversations>
-  filteredBookmarks: ReturnType<typeof filterBookmarks>
-  onOpenBook: NotesAndAICenterViewProps['onOpenBook']
-  onSelectBook: (bookId: string) => void
-  hlMut: ReturnType<typeof useHighlightMutations>
-  aiMut: ReturnType<typeof useAiMutations>
-  onFollowUpAsk: (parentConv: AIConversationItem, followUp: string) => Promise<void>
-}> = ({
-  loading, activeSubTab, filteredHighlights, filteredAiConversations, filteredBookmarks,
-  onOpenBook, onSelectBook, hlMut, aiMut, onFollowUpAsk,
-}) => {
-  const hasAnyItems =
-    filteredHighlights.length > 0 || filteredAiConversations.length > 0 || filteredBookmarks.length > 0
-
-  if (loading) {
-    return <div className="py-20 text-center text-xs text-slate-400">正在同步全馆笔记与研讨资产...</div>
-  }
-  if (!hasAnyItems) {
-    return (
-      <div className="py-24 text-center space-y-2">
-        <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mx-auto">
-          <FileText className="w-6 h-6" />
+        <div className="flex items-center gap-2 text-xs">
+          <button type="button" onClick={() => setModal('note')} className="px-3 py-1.5 rounded-xl bg-[#1b88ee] text-white font-medium flex items-center gap-1"><Plus className="w-3.5 h-3.5" />写笔记</button>
+          <button type="button" onClick={() => setModal('ai')} className="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1"><Sparkles className="w-3.5 h-3.5" />问 AI</button>
+          <button type="button" onClick={handleExportMd} className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center gap-1"><Download className="w-3.5 h-3.5" />导出 MD</button>
         </div>
-        <h4 className="text-sm font-semibold text-slate-700">暂无匹配的知识资产</h4>
-        <p className="text-xs text-slate-400 max-w-xs mx-auto">
-          你可以在阅读中选中段落划线、记录随想，或者直接向 AI 发起全书深度研讨。
-        </p>
+      </header>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex items-center gap-1">
+          {([['all', '全部'], ['notes', '想法'], ['highlights', '划线'], ['ai', 'AI 对话'], ['bookmarks', '书签']] as const).map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setSubTab(id)} className={`px-3 py-1.5 rounded-xl ${subTab === id ? 'bg-[#1b88ee] text-white font-medium' : 'bg-slate-100 dark:bg-slate-800'}`}>{label}</button>
+          ))}
+        </div>
+        <select value={bookId} onChange={(e) => setBookId(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent">
+          <option value="all">全部书籍</option>
+          {books.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+        </select>
+        <div className="relative flex-1 min-w-[160px]">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="检索笔记或对话..." className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent outline-none" />
+        </div>
       </div>
-    )
-  }
 
-  return (
-    <div className="space-y-4">
-      {(activeSubTab === 'all' || activeSubTab === 'ai') &&
-        filteredAiConversations.map((conv) => (
-          <AiConversationCard
-            key={conv.id}
-            item={conv}
-            onTogglePin={aiMut.togglePinAi}
-            onConvertToNote={aiMut.convertAiToNote}
-            onDelete={aiMut.deleteAi}
-            onFollowUpAsk={onFollowUpAsk}
-            onSelectBook={onSelectBook}
-          />
-        ))}
+      {loading ? (
+        <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#1b88ee]" /></div>
+      ) : (
+        <div className="space-y-3 text-xs">
+          {(subTab === 'all' || subTab === 'notes' || subTab === 'highlights') && highlights.map((hl) => (
+            <div key={hl.id} className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <button type="button" onClick={() => onOpenBook({ bookId: hl.book_id, chapterIndex: hl.chapter_index, paragraphIndex: hl.paragraph_index })} className="font-semibold text-[#1b88ee] hover:underline flex items-center gap-1 truncate">
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" />{hl.book_title || '书籍'} · {hl.chapter_title}
+                </button>
+                <button type="button" onClick={async () => { await notesApi.deleteHighlight(hl.id); reload() }} className="opacity-50 hover:text-rose-500"><Trash2 className="w-3.5 h-3.5" /></button>
+              </div>
+              <blockquote className="pl-3 border-l-2 border-amber-400 leading-relaxed opacity-90">{hl.selected_text}</blockquote>
+              {hl.note && <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-200 leading-relaxed">{hl.note}</div>}
+            </div>
+          ))}
 
-      {(activeSubTab === 'all' || activeSubTab === 'notes' || activeSubTab === 'highlights') &&
-        filteredHighlights.map((hl) => (
-          <HighlightCard
-            key={hl.id}
-            item={hl}
-            onOpenBook={onOpenBook}
-            onSaveEdit={hlMut.editHighlight}
-            onDelete={hlMut.deleteHighlight}
-            onSelectBook={onSelectBook}
-          />
-        ))}
+          {(subTab === 'all' || subTab === 'ai') && conversations.map((c) => (
+            <div key={c.id} className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <button type="button" onClick={() => onOpenBook({ bookId: c.book_id, chapterIndex: c.chapter_index, paragraphIndex: c.paragraph_index })} className="font-semibold text-amber-600 dark:text-amber-400 hover:underline truncate">
+                  ✨ {c.book_title} · {c.answer_title || c.question}
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button type="button" onClick={async () => { await notesApi.updateAiConversation(c.id, { is_pinned: !c.is_pinned }); reload() }} className={`p-1 rounded ${c.is_pinned ? 'text-[#1b88ee]' : 'opacity-50 hover:opacity-100'}`}><Pin className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={async () => { await notesApi.deleteAiConversation(c.id); reload() }} className="p-1 opacity-50 hover:text-rose-500"><Trash2 className="w-3.5 h-3.5" /></button>
+                </div>
+              </div>
+              {c.question && <div className="font-medium opacity-80">Q: {c.question}</div>}
+              <div className="prose prose-sm dark:prose-invert max-w-none opacity-90" dangerouslySetInnerHTML={{ __html: marked.parse(c.answer_content || '', { async: false }) as string }} />
+            </div>
+          ))}
 
-      {(activeSubTab === 'all' || activeSubTab === 'bookmarks') &&
-        filteredBookmarks.map((bm) => (
-          <BookmarkCard
-            key={bm.id}
-            item={bm}
-            onOpenBook={onOpenBook}
-            onDelete={hlMut.deleteBookmark}
-            onSelectBook={onSelectBook}
-          />
-        ))}
+          {(subTab === 'all' || subTab === 'bookmarks') && bookmarks.map((bm) => (
+            <div key={bm.id} className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex items-center justify-between gap-3">
+              <button type="button" onClick={() => onOpenBook({ bookId: bm.book_id, chapterIndex: bm.chapter_index })} className="text-left min-w-0 flex-1 space-y-1">
+                <div className="font-semibold text-[#1b88ee] truncate">{bm.book_title || '书签'} · {bm.chapter_title}</div>
+                {bm.snippet && <div className="opacity-75 line-clamp-2">{bm.snippet}</div>}
+              </button>
+              <button type="button" onClick={async () => { await notesApi.deleteBookmark(bm.id); reload() }} className="opacity-50 hover:text-rose-500 shrink-0"><Trash2 className="w-3.5 h-3.5" /></button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {modal !== 'none' && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setModal('none')}>
+          <form onSubmit={handleSubmitModal} onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161922] p-5 space-y-3 text-xs shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold">{modal === 'note' ? '新建读书笔记' : '向 AI 提问'}</h3>
+              <button type="button" onClick={() => setModal('none')}><X className="w-4 h-4" /></button>
+            </div>
+            <select value={formBookId || books[0]?.id || ''} onChange={(e) => setFormBookId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent">
+              {books.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+            </select>
+            <input value={formQuote} onChange={(e) => setFormQuote(e.target.value)} placeholder="摘录原文（可选）..." className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent" />
+            <textarea required rows={4} value={formText} onChange={(e) => setFormText(e.target.value)} placeholder={modal === 'note' ? '记录你的思考...' : '输入你想问 AI 的问题...'} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setModal('none')} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700">取消</button>
+              <button type="submit" disabled={submitting} className="px-4 py-2 rounded-xl bg-[#1b88ee] text-white font-medium">{submitting ? '提交中...' : '提交'}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

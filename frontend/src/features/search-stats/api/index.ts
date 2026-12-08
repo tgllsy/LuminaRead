@@ -1,1 +1,0 @@
-export { searchStatsApi } from './searchStatsApi'

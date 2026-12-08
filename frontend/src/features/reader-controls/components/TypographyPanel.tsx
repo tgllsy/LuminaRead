@@ -1,153 +1,230 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { X, ChevronLeft, ChevronRight, List, StickyNote, Sparkles, Headphones, Sun, Type, SlidersHorizontal } from 'lucide-react'
 import type { TypographyPanelProps, WeReadBottomTab } from '../types'
-import { useTypographyRatios, useKeyboardEscape } from '../hooks'
-import { ProgressScrubberTab } from './ProgressScrubberTab'
-import { ThemeColorPickerTab } from './ThemeColorPickerTab'
-import { FontLayoutSettingsTab } from './FontLayoutSettingsTab'
-import { DesktopPanelHeader } from './DesktopPanelHeader'
-import { MobileBottomNavBar } from './MobileBottomNavBar'
-import { MobileFloatingActions } from './MobileFloatingActions'
-import { MobileUnifiedAppearanceTab } from './MobileUnifiedAppearanceTab'
+import { FONTS, THEME_OPTIONS } from '../constants'
 
-const MobileTypographyHudSheet: React.FC<
-  TypographyPanelProps & {
-    currentTab: WeReadBottomTab
-    setTab: (t: WeReadBottomTab) => void
-    showFontDrawer: boolean
-    setShowFontDrawer: React.Dispatch<React.SetStateAction<boolean>>
-    ratios: ReturnType<typeof useTypographyRatios>
-  }
-> = ({
-  onClose, settings, onChange, chapterIndex = 0, totalChapters = 1, chapterTitle = '',
-  progressPercent = 0, onSelectChapter, onOpenToc, onOpenNotesOrIdeas, onOpenAI, onOpenTTS,
-  isTtsActive = false, getChapterTitle, bookId, currentTab, setTab, showFontDrawer, setShowFontDrawer, ratios,
+export const TypographyPanel: React.FC<TypographyPanelProps> = ({
+  isOpen, onClose, settings, onChange, activeTab: propTab, onTabChange,
+  chapterIndex = 0, totalChapters = 1, chapterTitle = '', progressPercent = 0,
+  onSelectChapter, onOpenToc, onOpenNotesOrIdeas, onOpenAI, onOpenTTS, isTtsActive, getChapterTitle,
 }) => {
-  const { isDark } = ratios
-  const [dragY, setDragY] = useState(0)
-  const touchStartYRef = React.useRef<number | null>(null)
+  const [innerTab, setInnerTab] = useState<WeReadBottomTab>(propTab || 'font')
+  const tab = propTab || innerTab
+  const setTab = (t: WeReadBottomTab) => { setInnerTab(t); onTabChange?.(t) }
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 1) touchStartYRef.current = e.touches[0].clientY
-  }
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (touchStartYRef.current === null || e.touches.length !== 1) return
-    const dy = e.touches[0].clientY - touchStartYRef.current
-    if (dy > 6) setDragY(dy)
-  }
-  const handleTouchEnd = () => {
-    const shouldClose = dragY > 64
-    setDragY(0)
-    touchStartYRef.current = null
-    if (shouldClose) onClose()
-  }
-
-  return (
-    <div
-      style={dragY > 0 ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
-      className="lg:hidden fixed inset-x-0 bottom-0 flex flex-col justify-end transition-transform duration-200 ease-out"
-    >
-      <MobileFloatingActions onOpenAI={onOpenAI} onOpenTTS={onOpenTTS} isTtsActive={isTtsActive} isDark={isDark} />
-      <div
-        onClick={(e) => e.stopPropagation()}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        className={`w-full sm:max-w-lg sm:mx-auto rounded-t-3xl px-5 pt-3.5 pb-[max(0.75rem,calc(env(safe-area-inset-bottom,0px)+0.5rem))] shadow-[0_-8px_36px_rgba(15,23,42,0.14)] border-t transition-colors ${
-          isDark ? 'liquid-glass-dark bg-[#1c1c1e]/95 text-slate-100 border-slate-800' : 'liquid-glass bg-white/95 text-slate-900 border-slate-100'
-        }`}
-      >
-        <div className="flex justify-center pb-2.5 cursor-grab active:cursor-grabbing">
-          <div className={`w-10 h-1.5 rounded-full ${isDark ? 'bg-white/20' : 'bg-slate-300/90'}`} />
-        </div>
-        {currentTab === 'progress' ? (
-          <ProgressScrubberTab
-            chapterIndex={chapterIndex} totalChapters={totalChapters} chapterTitle={chapterTitle}
-            progressPercent={progressPercent} isDark={isDark} onSelectChapter={onSelectChapter}
-            getChapterTitle={getChapterTitle} bookId={bookId}
-          />
-        ) : currentTab === 'theme' ? (
-          <div className="pb-2">
-            <ThemeColorPickerTab
-              isDark={isDark} brightness={ratios.brightness} theme={settings.theme}
-              bgTexture={ratios.bgTexture} brClamped={ratios.brClamped} brRatio={ratios.brRatio} onChange={onChange}
-            />
-          </div>
-        ) : (
-          <MobileUnifiedAppearanceTab
-            isDark={isDark} settings={settings} onChange={onChange}
-            showFontDrawer={showFontDrawer} setShowFontDrawer={setShowFontDrawer}
-            fontRatio={ratios.fontRatio} fontClamped={ratios.fontClamped} marginRatio={ratios.marginRatio}
-            lhRatio={ratios.lhRatio} lhClamped={ratios.lhClamped} brRatio={ratios.brRatio}
-            brClamped={ratios.brClamped} currentFontMeta={ratios.currentFontMeta}
-          />
-        )}
-        <MobileBottomNavBar
-          currentTab={currentTab} setTab={setTab} isDark={isDark} onClose={onClose}
-          onOpenToc={onOpenToc} onOpenNotesOrIdeas={onOpenNotesOrIdeas}
-          onOpenAI={onOpenAI} onOpenTTS={onOpenTTS} isTtsActive={isTtsActive}
-        />
-      </div>
-    </div>
-  )
-}
-
-export const TypographyPanel: React.FC<TypographyPanelProps> = (props) => {
-  const {
-    isOpen, onClose, settings, onChange, activeTab = 'font', onTabChange,
-    chapterIndex = 0, totalChapters = 1, chapterTitle = '', progressPercent = 0,
-    onSelectChapter, getChapterTitle, bookId,
-  } = props
-  const [internalTab, setInternalTab] = useState<WeReadBottomTab>(activeTab)
-  const [showFontDrawer, setShowFontDrawer] = useState(false)
-
-  const currentTab = onTabChange ? activeTab : internalTab
-  const setTab = (t: WeReadBottomTab) => { if (onTabChange) onTabChange(t); else setInternalTab(t) }
-
-  useKeyboardEscape(isOpen, onClose, showFontDrawer, () => setShowFontDrawer(false))
-  const ratios = useTypographyRatios(settings)
+  useEffect(() => {
+    if (!isOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isOpen, onClose])
 
   if (!isOpen) return null
-  const { isDark } = ratios
+
+  const isDark = settings.theme === 'dark'
+  const panelCls = isDark
+    ? 'bg-[#181b22]/95 text-slate-100 border-slate-800'
+    : 'bg-white/95 text-slate-900 border-slate-200'
+  const subCls = isDark ? 'bg-slate-800/80 text-slate-200' : 'bg-slate-100 text-slate-700'
+  const maxIdx = Math.max(0, totalChapters - 1)
+  const previewTitle = getChapterTitle?.(chapterIndex) || chapterTitle || `第 ${chapterIndex + 1} 章`
 
   return (
-    <div
-      data-no-hud-toggle="true" onClick={onClose}
-      className="fixed inset-x-0 top-13 bottom-0 lg:inset-0 z-40 pointer-events-auto"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className={`hidden lg:block fixed right-22 xl:right-28 top-1/2 -translate-y-1/2 w-[390px] rounded-3xl p-5 shadow-[0_12px_42px_rgba(15,23,42,0.18)] border transition-all ${
-          isDark ? 'liquid-glass-dark bg-[#1e1e22]/95 text-slate-100 border-slate-800' : 'liquid-glass bg-white/95 text-slate-900 border-slate-200/90'
-        }`}
-      >
-        <DesktopPanelHeader currentTab={currentTab} setTab={setTab} onClose={onClose} isDark={isDark} />
-        {currentTab === 'progress' && (
-          <ProgressScrubberTab
-            chapterIndex={chapterIndex} totalChapters={totalChapters} chapterTitle={chapterTitle}
-            progressPercent={progressPercent} isDark={isDark} onSelectChapter={onSelectChapter}
-            getChapterTitle={getChapterTitle} bookId={bookId}
-          />
-        )}
-        {currentTab === 'theme' && (
-          <ThemeColorPickerTab
-            isDark={isDark} brightness={ratios.brightness} theme={settings.theme}
-            bgTexture={ratios.bgTexture} brClamped={ratios.brClamped} brRatio={ratios.brRatio} onChange={onChange}
-          />
-        )}
-        {currentTab === 'font' && (
-          <FontLayoutSettingsTab
-            isDark={isDark} settings={settings} onChange={onChange}
-            showFontDrawer={showFontDrawer} setShowFontDrawer={setShowFontDrawer}
-            fontRatio={ratios.fontRatio} fontClamped={ratios.fontClamped} marginRatio={ratios.marginRatio}
-            lhRatio={ratios.lhRatio} lhClamped={ratios.lhClamped} currentFontMeta={ratios.currentFontMeta}
-          />
+    <div className="fixed inset-0 z-[120] flex flex-col justify-end sm:items-end sm:justify-center sm:p-4 pointer-events-none">
+      <div className="fixed inset-0 bg-black/25 pointer-events-auto" onClick={onClose} />
+      <div className={`relative z-10 w-full sm:w-[380px] rounded-t-2xl sm:rounded-2xl border shadow-2xl backdrop-blur-xl pointer-events-auto overflow-hidden ${panelCls}`}>
+        {/* Tabs Header */}
+        <div className={`flex items-center justify-between px-4 h-12 border-b ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
+          <div className="flex items-center gap-1">
+            {([
+              { id: 'progress', label: '进度', icon: SlidersHorizontal },
+              { id: 'theme', label: '主题', icon: Sun },
+              { id: 'font', label: '排版', icon: Type },
+            ] as const).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                  tab === id ? 'bg-[#1b88ee] text-white' : isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-500/15">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-4 space-y-4 max-h-[65vh] overflow-y-auto text-xs">
+          {tab === 'progress' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-medium truncate">{previewTitle}</div>
+                <span className="font-mono text-slate-400 shrink-0">{progressPercent}%</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={chapterIndex <= 0}
+                  onClick={() => onSelectChapter?.(Math.max(0, chapterIndex - 1))}
+                  className={`p-2 rounded-lg disabled:opacity-40 ${subCls}`}
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={maxIdx}
+                  value={Math.min(chapterIndex, maxIdx)}
+                  onChange={(e) => onSelectChapter?.(Number(e.target.value))}
+                  className="flex-1 accent-[#1b88ee] cursor-pointer"
+                />
+                <button
+                  type="button"
+                  disabled={chapterIndex >= maxIdx}
+                  onClick={() => onSelectChapter?.(Math.min(maxIdx, chapterIndex + 1))}
+                  className={`p-2 rounded-lg disabled:opacity-40 ${subCls}`}
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="text-[11px] text-slate-400 text-center">第 {chapterIndex + 1} / {totalChapters} 章</div>
+            </div>
+          )}
+
+          {tab === 'theme' && (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="flex justify-between text-slate-400">
+                  <span>亮度</span>
+                  <span className="font-mono">{settings.brightness ?? 100}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={55}
+                  max={100}
+                  value={settings.brightness ?? 100}
+                  onChange={(e) => onChange({ brightness: Number(e.target.value) })}
+                  className="w-full accent-[#1b88ee] cursor-pointer"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {THEME_OPTIONS.map((opt) => {
+                  const active = settings.theme === opt.theme && (settings.bgTexture || 'plain') === opt.bgTexture
+                  return (
+                    <button
+                      key={`${opt.theme}-${opt.bgTexture}`}
+                      type="button"
+                      onClick={() => onChange({ theme: opt.theme, bgTexture: opt.bgTexture })}
+                      className={`h-11 rounded-xl border flex items-center justify-center font-medium transition-all ${opt.swatch} ${
+                        opt.theme === 'dark' ? 'text-slate-100' : 'text-slate-800'
+                      } ${active ? 'ring-2 ring-[#1b88ee] ring-offset-1' : ''}`}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-slate-400">阅读模式</span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onChange({ continuousScroll: true })}
+                    className={`px-3 py-1.5 rounded-lg ${settings.continuousScroll ? 'bg-[#1b88ee] text-white' : subCls}`}
+                  >
+                    上下滚动
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange({ continuousScroll: false })}
+                    className={`px-3 py-1.5 rounded-lg ${!settings.continuousScroll ? 'bg-[#1b88ee] text-white' : subCls}`}
+                  >
+                    左右翻页
+                  </button>
+                </div>
+              </div>
+              {!settings.continuousScroll && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">分页栏数</span>
+                  <div className="flex gap-1.5">
+                    {(['single', 'dual'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => onChange({ layoutMode: mode })}
+                        className={`px-3 py-1.5 rounded-lg ${settings.layoutMode === mode ? 'bg-[#1b88ee] text-white' : subCls}`}
+                      >
+                        {mode === 'single' ? '单栏' : '双栏'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'font' && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-slate-400"><span>字号</span><span className="font-mono">{settings.fontSize}px</span></div>
+                <input type="range" min={14} max={28} step={1} value={settings.fontSize} onChange={(e) => onChange({ fontSize: Number(e.target.value) })} className="w-full accent-[#1b88ee]" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-slate-400"><span>行距</span><span className="font-mono">{settings.lineHeight.toFixed(2)}</span></div>
+                <input type="range" min={1.2} max={2.2} step={0.05} value={settings.lineHeight} onChange={(e) => onChange({ lineHeight: Number(e.target.value) })} className="w-full accent-[#1b88ee]" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-slate-400"><span>页宽</span><span className="font-mono">{settings.pageWidth}px</span></div>
+                <input type="range" min={640} max={1120} step={40} value={settings.pageWidth} onChange={(e) => onChange({ pageWidth: Number(e.target.value) })} className="w-full accent-[#1b88ee]" />
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {FONTS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => onChange({ fontFamily: f.id })}
+                    className={`py-2 px-1.5 rounded-lg text-center truncate ${settings.fontFamily === f.id ? 'bg-[#1b88ee] text-white font-medium' : subCls}`}
+                  >
+                    {f.shortLabel}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onChange({ chineseVariant: settings.chineseVariant === 'traditional' ? 'simplified' : 'traditional' })}
+                  className={`px-3 py-1.5 rounded-lg ${settings.chineseVariant === 'traditional' ? 'bg-[#1b88ee] text-white' : subCls}`}
+                >
+                  繁简: {settings.chineseVariant === 'traditional' ? '繁体' : '简体'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChange({ firstLineIndent: !settings.firstLineIndent })}
+                  className={`px-3 py-1.5 rounded-lg ${settings.firstLineIndent ? 'bg-[#1b88ee] text-white' : subCls}`}
+                >
+                  首行缩进
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Mobile Quick Action Footer */}
+        {(onOpenToc || onOpenNotesOrIdeas || onOpenAI || onOpenTTS) && (
+          <div className={`sm:hidden grid grid-cols-4 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
+            {onOpenToc && <button type="button" onClick={() => { onClose(); onOpenToc() }} className="py-2.5 flex flex-col items-center gap-1 text-[11px]"><List className="w-4 h-4" />目录</button>}
+            {onOpenNotesOrIdeas && <button type="button" onClick={() => { onClose(); onOpenNotesOrIdeas() }} className="py-2.5 flex flex-col items-center gap-1 text-[11px]"><StickyNote className="w-4 h-4" />笔记</button>}
+            {onOpenAI && <button type="button" onClick={() => { onClose(); onOpenAI() }} className="py-2.5 flex flex-col items-center gap-1 text-[11px]"><Sparkles className="w-4 h-4" />AI 伴读</button>}
+            {onOpenTTS && <button type="button" onClick={() => { onClose(); onOpenTTS() }} className={`py-2.5 flex flex-col items-center gap-1 text-[11px] ${isTtsActive ? 'text-[#1b88ee]' : ''}`}><Headphones className="w-4 h-4" />听书</button>}
+          </div>
         )}
       </div>
-
-      <MobileTypographyHudSheet
-        {...props} currentTab={currentTab} setTab={setTab}
-        showFontDrawer={showFontDrawer} setShowFontDrawer={setShowFontDrawer} ratios={ratios}
-      />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react'
 import type { BookSummary, UploadAlertItem } from '../types'
-import { bookshelfApi } from '../api'
+import { bookshelfApi } from '../api/bookshelfApi'
 import { uploadFilesWithWorkers } from '../helpers/bookUploadPipeline'
 import { invalidateBookCache } from '../../../utils/bookCache'
 import { clearPdfDocumentCache } from '../../../utils/pdfDocumentCache'

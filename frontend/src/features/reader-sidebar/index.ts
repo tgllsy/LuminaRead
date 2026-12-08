@@ -1,6 +1,2 @@
-export { SidebarDrawer, default } from './SidebarDrawer'
-export * from './types'
-export * from './constants'
-export * from './helpers'
-export * from './hooks'
-export * from './api'
+export { SidebarDrawer } from './SidebarDrawer'
+export type { SidebarDrawerProps, SidebarDrawerTab, TocItem } from './types'

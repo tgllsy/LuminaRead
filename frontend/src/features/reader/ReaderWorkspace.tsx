@@ -103,7 +103,7 @@ function useReaderWorkspaceController(props: ReaderWorkspaceProps) {
   })
   const hasModalOpen = Boolean(
     overlays.drawerOpen || overlays.showTypography || overlays.showAmbientTTS ||
-    overlays.copilotModal.isOpen || overlays.footnoteModal || overlays.posterModal || overlays.entityWikiModal
+    overlays.copilotModal.isOpen || overlays.footnoteModal
   )
   useReaderHotkeys({
     isHidden, hasModalOpen, effectiveLayoutMode: typo.effectiveLayoutMode, chapterIndex: bc.chapterIndex, onPageTurnScreen: handlePageTurnScreen,
@@ -224,13 +224,13 @@ export const ReaderWorkspace: React.FC<ReaderWorkspaceProps> = (props) => {
         ttsActivePara={c.tts.ttsActivePara} setTtsActivePara={c.tts.setTtsActivePara} resumeTtsNonce={resumeTtsNonce} toggleTtsPlayPauseNonce={toggleTtsPlayPauseNonce} playParagraphRequest={c.tts.playParagraphRequest}
         onGlobalTtsStatusChange={onGlobalTtsStatusChange} onGlobalCheckpointSaved={onGlobalCheckpointSaved} getCurrentVisibleParagraphIndex={c.getCurrentParaIndex}
         selectionState={c.overlays.selectionState} setSelectionState={c.overlays.setSelectionState} copilotModal={c.overlays.copilotModal} setCopilotModal={c.overlays.setCopilotModal}
-        posterModal={c.overlays.posterModal} setPosterModal={c.overlays.setPosterModal} footnoteModal={c.overlays.footnoteModal} setFootnoteModal={c.overlays.setFootnoteModal}
-        entityWikiModal={c.overlays.entityWikiModal} setEntityWikiModal={c.overlays.setEntityWikiModal} lightboxImage={c.overlays.lightboxImage} setLightboxImage={c.overlays.setLightboxImage} totalPdfPages={totalPdfPages}
+        footnoteModal={c.overlays.footnoteModal} setFootnoteModal={c.overlays.setFootnoteModal}
+        lightboxImage={c.overlays.lightboxImage} setLightboxImage={c.overlays.setLightboxImage} totalPdfPages={totalPdfPages}
         onSelectChapter={c.handleSelectChapter} onOpenDrawerTab={c.openDrawerTab} onOpenSearchDrawer={(kw) => c.openDrawerTab('search', kw)}
         onCreateOrUpdateHighlight={c.hl.handleCreateOrUpdateHighlight} onDeleteHighlight={c.hl.handleDeleteHighlight} onSaveInsightAsNote={c.hl.handleSaveInsightAsNote}
         onJumpToFootnoteTarget={(ch, p) => { const s = c.overlays.footnoteModal?.sourceParagraphIndex ?? c.getCurrentParaIndex(); c.handleSelectChapter(ch, p, undefined, { chapterIndex: c.bc.chapterIndex, paragraphIndex: s, scrollY: window.scrollY, label: `${c.activeChapterObj.title} · 段落 #${s + 1}` }) }}
         onJumpToBibliography={(bib) => { const s = c.overlays.footnoteModal?.sourceParagraphIndex ?? c.getCurrentParaIndex(); c.handleSelectChapter(bib, 0, undefined, { chapterIndex: c.bc.chapterIndex, paragraphIndex: s, scrollY: window.scrollY, label: `${c.activeChapterObj.title} · 段落 #${s + 1}` }) }}
-        onShowToast={c.overlays.setBookmarkToast} onStartTtsAtParagraph={c.tts.handleStartTtsAtParagraph}
+        onStartTtsAtParagraph={c.tts.handleStartTtsAtParagraph}
       />
     </div>
   )

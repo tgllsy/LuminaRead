@@ -221,9 +221,6 @@ export const ReaderMainStage: React.FC<ReaderMainStageProps> = (props) => {
           onSetPdfSpreadMode={c.pdf.setPdfSpreadMode}
           onSetPdfZoom={c.pdf.setPdfZoom}
           onJumpToPdfPage={(p) => c.pdf.setPdfCanvasPage(Math.max(1, Math.min(p, totalPdfPages)))}
-          onOpenEntityWiki={(term, anchorRect) => {
-            c.overlays.setEntityWikiModal({ isOpen: true, entityName: term, anchorRect })
-          }}
         />
       </main>
       <Suspense fallback={null}>

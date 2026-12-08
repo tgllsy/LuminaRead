@@ -1,2 +1,2 @@
 export { BookshelfView } from './BookshelfView'
-export type { BookshelfViewProps, BookshelfFilterState } from './types'
+export type { BookshelfViewProps } from './types'

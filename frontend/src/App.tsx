@@ -30,9 +30,9 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
 const loadReaderWorkspace = () =>
   import('./features/reader').then((m) => ({ default: m.ReaderWorkspace }))
 if (typeof window !== 'undefined') {
-  window.setTimeout(() => {
-    loadReaderWorkspace().catch(() => {})
-  }, 300)
+  const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback
+  if (idle) idle(() => { loadReaderWorkspace().catch(() => {}) }, { timeout: 2000 })
+  else window.setTimeout(() => { loadReaderWorkspace().catch(() => {}) }, 1200)
 }
 
 const ReaderWorkspace = lazyWithRetry(loadReaderWorkspace)

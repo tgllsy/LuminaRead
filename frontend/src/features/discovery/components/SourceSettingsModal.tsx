@@ -1,112 +1,109 @@
-import React from 'react'
-import { Globe, X } from 'lucide-react'
-import { BottomSheet } from '../../../shared/ui/BottomSheet'
-import { useSourceSettings } from '../hooks/useSourceSettings'
-import { SourceList } from './SourceList'
-import { SourceConfigForm } from './SourceConfigForm'
-import type { SourceSettingsModalProps } from '../types'
+import React, { useState, useEffect } from 'react'
+import { X, Save, Wifi, Loader2, Check } from 'lucide-react'
+import { discoveryApi } from '../api/discoveryApi'
+import type { SourceSettingsModalProps, BookSourceConfig } from '../types'
 
-const SourceSettingsHeader: React.FC<{
-  asPage: boolean
-  onClose: () => void
-}> = ({ asPage, onClose }) => (
-  <div
-    className={
-      asPage
-        ? 'p-5 sm:p-7 bg-white/95 backdrop-blur-xl rounded-2xl sm:rounded-3xl border-[0.5px] border-slate-200/80 shadow-2xs flex items-center justify-between gap-3'
-        : 'px-5 py-3.5 sm:px-6 bg-white/90 border-b-[0.5px] border-slate-200/70 flex items-center justify-between gap-3 shrink-0'
+export const SourceSettingsModal: React.FC<SourceSettingsModalProps> = ({ isOpen, onClose, asPage = false }) => {
+  const [sources, setSources] = useState<BookSourceConfig[]>([])
+  const [selectedId, setSelectedId] = useState<string>('')
+  const [form, setForm] = useState<Partial<BookSourceConfig>>({})
+  const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  useEffect(() => {
+    if (!isOpen) return
+    discoveryApi.fetchSources().then((list) => {
+      setSources(list)
+      if (list[0]) { setSelectedId(list[0].id); setForm(list[0]) }
+    }).catch(() => {})
+  }, [isOpen])
+
+  if (!isOpen) return null
+
+  const selectSource = (s: BookSourceConfig) => { setSelectedId(s.id); setForm(s); setMsg('') }
+
+  const handleSave = async () => {
+    if (!selectedId) return
+    setSaving(true); setMsg('')
+    try {
+      const updated = await discoveryApi.updateSource(selectedId, form)
+      if (updated) setSources((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+      setMsg('已保存配置')
+    } catch (e: any) {
+      setMsg(e?.message || '保存失败')
+    } finally {
+      setSaving(false)
     }
-  >
-    <div className="flex items-center gap-3 min-w-0 flex-1">
-      <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#1b88ee]/10 text-[#1b88ee] flex items-center justify-center shrink-0">
-        <Globe className="w-5 h-5" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <h2 className="text-sm sm:text-lg font-bold text-slate-900 tracking-tight leading-snug">
-          外部书源与代理配置
-        </h2>
-        <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">
-          配置镜像域名、访问凭证与网络代理
-        </p>
-      </div>
-    </div>
-    {asPage ? (
-      <button
-        type="button"
-        onClick={onClose}
-        className="px-3.5 py-1.5 rounded-full border-[0.5px] border-slate-200/90 hover:bg-slate-50 text-xs font-semibold text-slate-600 flex items-center gap-1.5 shrink-0 active:scale-[0.97] transition-all cursor-pointer"
-      >
-        <span>返回找书</span>
-      </button>
-    ) : (
-      <button
-        type="button"
-        onClick={onClose}
-        className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0 active:scale-[0.97] transition-all cursor-pointer"
-      >
-        <X className="w-4 h-4" />
-      </button>
-    )}
-  </div>
-)
+  }
 
-export const SourceSettingsModal: React.FC<SourceSettingsModalProps> = ({
-  isOpen,
-  onClose,
-  asPage = false,
-}) => {
-  const isEnabled = isOpen || asPage
-  const s = useSourceSettings(isEnabled)
+  const handleTest = async () => {
+    if (!selectedId) return
+    setTesting(true); setMsg('')
+    try {
+      const res = await discoveryApi.testSourceConnectivity({
+        source_id: selectedId, base_url: form.base_url || '', proxy_url: form.proxy_url,
+      })
+      setMsg(`${res.status}: ${res.message} (${res.latency_ms}ms)`)
+    } catch (e: any) {
+      setMsg(e?.message || '连通性测试失败')
+    } finally {
+      setTesting(false)
+    }
+  }
 
-  if (!isEnabled) return null
-
-  const innerContent = (
-    <div
-      className={
-        asPage
-          ? 'max-w-6xl w-full mx-auto px-4 sm:px-8 py-5 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:pb-12 space-y-5'
-          : 'w-full flex-1 min-h-0 flex flex-col overflow-hidden'
-      }
-    >
-      <SourceSettingsHeader asPage={asPage} onClose={onClose} />
-
-      <div
-        className={
-          asPage
-            ? 'bg-white/95 backdrop-blur-xl rounded-2xl sm:rounded-3xl border-[0.5px] border-slate-200/80 shadow-2xs flex flex-col md:flex-row overflow-hidden'
-            : 'flex-1 min-h-0 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden'
-        }
-      >
-        <SourceList
-          sources={s.sources}
-          activeId={s.activeSource?.id || s.selectedId}
-          loading={s.loading}
-          onSelect={s.setSelectedId}
-        />
-
-        {s.activeSource && (
-          <SourceConfigForm
-            activeSource={s.activeSource}
-            testingId={s.testingId}
-            testFeedback={s.testFeedback}
-            saveMessage={s.saveMessage}
-            asPage={asPage}
-            onUpdateField={s.updateActiveField}
-            onUpdateAuthField={s.updateAuthField}
-            onTestConnectivity={s.handleTestConnectivity}
-            onSave={s.handleSave}
-            onClose={onClose}
-          />
-        )}
+  const body = (
+    <div className={`w-full ${asPage ? 'max-w-5xl mx-auto px-4 py-6' : 'max-w-3xl max-h-[85vh] rounded-2xl border shadow-2xl bg-white dark:bg-[#161922] border-slate-200 dark:border-slate-800 p-5 overflow-y-auto'}`}>
+      <header className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
+        <h2 className="text-lg font-bold">书源与代理配置</h2>
+        <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><X className="w-4 h-4" /></button>
+      </header>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div className="space-y-1.5">
+          {sources.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => selectSource(s)}
+              className={`w-full text-left px-3 py-2.5 rounded-xl border flex items-center justify-between ${
+                selectedId === s.id ? 'border-[#1b88ee] bg-[#1b88ee]/10 font-semibold' : 'border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              <span className="truncate">{s.name}</span>
+              <span className={`w-2 h-2 rounded-full ${s.enabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+            </button>
+          ))}
+        </div>
+        <div className="md:col-span-2 space-y-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <label className="flex items-center justify-between">
+            <span className="font-medium">启用此书源</span>
+            <input type="checkbox" checked={Boolean(form.enabled)} onChange={(e) => setForm((p) => ({ ...p, enabled: e.target.checked }))} />
+          </label>
+          <div className="space-y-1">
+            <div className="text-slate-500">书源地址 (Base URL)</div>
+            <input value={form.base_url || ''} onChange={(e) => setForm((p) => ({ ...p, base_url: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-slate-500">代理地址 (可选)</div>
+            <input value={form.proxy_url || ''} onChange={(e) => setForm((p) => ({ ...p, proxy_url: e.target.value }))} placeholder="http://127.0.0.1:7890" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-slate-500">API Key / Token (可选)</div>
+            <input value={form.auth_config?.api_key || ''} onChange={(e) => setForm((p) => ({ ...p, auth_config: { ...(p.auth_config || {}), api_key: e.target.value } }))} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent" />
+          </div>
+          {msg && <div className="text-xs text-[#1b88ee] flex items-center gap-1"><Check className="w-3.5 h-3.5" />{msg}</div>}
+          <div className="flex items-center gap-2 pt-2">
+            <button type="button" disabled={saving} onClick={handleSave} className="px-4 py-2 rounded-xl bg-[#1b88ee] text-white font-medium flex items-center gap-1.5">
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}保存配置
+            </button>
+            <button type="button" disabled={testing} onClick={handleTest} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center gap-1.5">
+              {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}测试连通
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   )
 
-  if (asPage) return innerContent
-
-  return (
-    <BottomSheet isOpen={isOpen} onClose={onClose} maxWidthClass="md:max-w-4xl">
-      {innerContent}
-    </BottomSheet>
-  )
+  return asPage ? body : <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">{body}</div>
 }
