@@ -1,4 +1,5 @@
 import type { TtsCheckpoint, TtsAudioStatus, PlayParagraphRequest } from '../../shared/types/tts'
+import type { BookSummary } from '../../shared/types'
 
 export type { TtsCheckpoint, TtsAudioStatus, PlayParagraphRequest }
 
@@ -76,4 +77,35 @@ export interface AmbientAndTTSBarProps {
   onNextChapter: () => void
   getVisibleParagraphIndex?: () => number
   onOpenToc?: () => void
+}
+
+export interface BlackGoldTheaterModalProps {
+  isOpen: boolean
+  onClose: () => void
+  onExitListening?: () => void
+  onOpenReader?: (bookId: string) => void
+  onLocateOriginalText?: () => void
+  books?: BookSummary[]
+  bookId?: string
+  bookTitle?: string
+  bookAuthor?: string
+  coverUrl?: string
+  coverColor?: string
+  chapterTitle?: string
+  paragraphs?: string[]
+  currentParagraphIndex?: number
+  onSelectParagraph?: (index: number) => void
+  isPlaying?: boolean
+  isLoading?: boolean
+  onTogglePlayPause?: () => void
+  onStepPrev?: () => void
+  onStepNext?: () => void
+  onSeekBySeconds?: (deltaSec: number) => void
+  voices?: NeuralVoiceOption[]
+  activeVoice?: string
+  onSelectVoice?: (voiceId: string) => void
+  speed?: number
+  onSelectSpeed?: (speed: number) => void
+  sleepRemainingText?: string
+  onSelectSleepTimer?: (minutes: number) => void
 }

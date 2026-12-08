@@ -119,23 +119,23 @@ export const ReaderArticleCanvas: React.FC<ReaderArticleCanvasProps> = (props) =
         onTouchStartCapture={onTouchStartCapture}
         onTouchEnd={onTouchEnd}
         style={{ maxWidth, fontFamily: FONT_FAMILY_MAP[typography.fontFamily] }}
-        className={`w-full ${themeStyle.page} ${fontClass} ${
+        className={`reader-article-canvas w-full transition-[background-color,color,max-width,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${themeStyle.page} ${fontClass} ${
           !isContinuousSingleScroll && !isPageCanvas
-            ? 'h-full flex flex-col justify-between px-5 sm:px-10 py-4 sm:py-6 sm:rounded-2xl sm:shadow-sm'
-            : 'px-4 sm:px-12 py-5 sm:py-10 sm:rounded-2xl sm:shadow-sm'
+            ? 'h-full flex flex-col justify-between px-5 sm:px-10 py-4 sm:py-6 sm:rounded-2xl sm:border sm:shadow-[0_12px_40px_rgba(15,23,42,0.07)] dark:sm:shadow-[0_16px_48px_rgba(0,0,0,0.45)]'
+            : 'px-4 sm:px-12 py-6 sm:py-11 sm:rounded-2xl sm:border sm:shadow-[0_12px_40px_rgba(15,23,42,0.06)] dark:sm:shadow-[0_16px_48px_rgba(0,0,0,0.42)]'
         }`}
       >
         {showTopHeader && (
-          <div className="mb-6 pb-4 border-b border-current/10 flex flex-wrap items-center justify-between gap-2">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{currentChapter.title}</h1>
+          <div className="mb-7 pb-4 border-b border-current/10 flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-xl sm:text-[1.65rem] font-bold tracking-tight leading-snug">{currentChapter.title}</h1>
             <div className="flex items-center gap-2 text-xs font-sans">
               {book.format === 'pdf' && (
-                <button type="button" onClick={(e) => { e.stopPropagation(); onTogglePdfEyeCareFilter() }} className={`px-2.5 py-1 rounded-lg border flex items-center gap-1 ${pdfEyeCareFilter ? 'border-[#1b88ee] text-[#1b88ee]' : 'border-current/15 opacity-75'}`}>
+                <button type="button" onClick={(e) => { e.stopPropagation(); onTogglePdfEyeCareFilter() }} className={`px-2.5 py-1 rounded-lg border flex items-center gap-1 transition-all active:scale-95 ${pdfEyeCareFilter ? 'border-[#1b88ee] bg-[#1b88ee]/10 text-[#1b88ee]' : 'border-current/15 opacity-75 hover:opacity-100'}`}>
                   <Eye className="w-3.5 h-3.5" />护眼滤镜
                 </button>
               )}
               {returnAnchor && (
-                <button type="button" onClick={(e) => { e.stopPropagation(); onReturnAnchorClick() }} className="px-2.5 py-1 rounded-lg bg-[#1b88ee]/15 text-[#1b88ee] font-medium">
+                <button type="button" onClick={(e) => { e.stopPropagation(); onReturnAnchorClick() }} className="px-2.5 py-1 rounded-lg bg-[#1b88ee]/15 text-[#1b88ee] font-medium hover:bg-[#1b88ee]/25 transition-colors active:scale-95">
                   ↩ 返回 {returnAnchor.label}
                 </button>
               )}

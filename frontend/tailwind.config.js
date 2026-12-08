@@ -33,9 +33,16 @@ export default {
         '18': '0.18',
         '24': '0.24',
         '88': '0.88',
+        '92': '0.92',
         '96': '0.96',
       },
       colors: {
+        current: ({ opacityValue }) => {
+          if (opacityValue === undefined) return 'currentColor'
+          const n = Number(opacityValue)
+          const pct = Number.isFinite(n) ? `${+(n * 100).toFixed(2)}%` : `calc(${opacityValue} * 100%)`
+          return `color-mix(in srgb, currentColor ${pct}, transparent)`
+        },
         brand: {
           50: '#eff6ff',
           100: '#dbeafe',

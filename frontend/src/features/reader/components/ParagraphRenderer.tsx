@@ -83,7 +83,13 @@ export const ParagraphRenderer: React.FC<ParagraphRendererProps> = ({
     : { style: 'normal' as ParagraphSemanticStyle, cleanText: para }
 
   if (semantic.style === 'divider') {
-    return <div key={itemKey} data-para-index={pIdx} className="my-6 flex items-center justify-center opacity-35 select-none tracking-[0.6em] text-xs">***</div>
+    return (
+      <div key={itemKey} data-para-index={pIdx} className="my-7 flex items-center justify-center gap-3 opacity-35 select-none">
+        <span className="h-px w-10 bg-current" />
+        <span className="text-[10px] tracking-[0.5em]">✦</span>
+        <span className="h-px w-10 bg-current" />
+      </div>
+    )
   }
   if (semantic.style === 'code_block') {
     return (
@@ -119,13 +125,13 @@ export const ParagraphRenderer: React.FC<ParagraphRendererProps> = ({
       ref={(el) => { if (!isContinuation && targetChIdx === ctx.chapterIndex) ctx.paragraphRefs.current[pIdx] = el }}
       onMouseUp={() => ctx.onTextMouseUp(pIdx, targetChIdx)}
       onTouchEnd={() => ctx.onTextMouseUp(pIdx, targetChIdx)}
-      className={`group/para outline-none break-inside-avoid rounded-xl transition-colors duration-300 ${isFinalSlice ? 'mb-3' : 'mb-0'} select-text ${
+      className={`group/para outline-none break-inside-avoid rounded-xl transition-all duration-300 ${isFinalSlice ? 'mb-3.5' : 'mb-0'} select-text ${
         isSearchFlashed
-          ? 'bg-amber-400/18 ring-2 ring-amber-400/75 px-2.5 -mx-2.5'
+          ? 'bg-amber-400/20 ring-2 ring-amber-400/75 px-3 py-1 -mx-3 shadow-sm'
           : isParaFocused
-          ? 'bg-emerald-500/8 ring-1 ring-emerald-500/30 px-2.5 -mx-2.5'
+          ? 'bg-emerald-500/8 border-l-2 border-emerald-500/60 pl-3 pr-2 py-1 -ml-3.5'
           : isSmallPrintRef
-          ? 'pl-3.5 py-1.5 border-l-2 border-current/20 bg-current/[0.02] rounded-r-xl'
+          ? 'pl-3.5 py-1.5 border-l-2 border-current/20 bg-current/[0.025] rounded-r-xl'
           : hasBilingual ? '' : 'reader-para-contain'
       }`}
     >
@@ -173,7 +179,7 @@ export const ParagraphRenderer: React.FC<ParagraphRendererProps> = ({
       </p>
 
       {isFinalSlice && notesWithContent.length > 0 && (
-        <div data-no-hud-toggle="true" className="mt-1.5 space-y-1">
+        <div data-no-hud-toggle="true" className="mt-2 space-y-1.5">
           {notesWithContent.map((hl) => (
             <button
               key={hl.id}
@@ -183,10 +189,10 @@ export const ParagraphRenderer: React.FC<ParagraphRendererProps> = ({
                 const r = e.currentTarget.getBoundingClientRect()
                 ctx.onSelectHighlightForNote(hl, pIdx, { top: r.top, left: r.left, bottom: r.bottom, width: r.width })
               }}
-              className="w-full text-left flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs font-sans opacity-90 hover:opacity-100"
+              className="w-full text-left flex items-start gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 border-l-[3px] border-l-amber-500 text-xs font-sans opacity-90 hover:opacity-100 hover:bg-amber-500/15 transition-all active:scale-[0.99]"
             >
               <MessageSquareText className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-              <span className="line-clamp-2">{hl.note}</span>
+              <span className="line-clamp-2 leading-relaxed">{hl.note}</span>
             </button>
           ))}
         </div>
